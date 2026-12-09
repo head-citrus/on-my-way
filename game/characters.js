@@ -83,6 +83,7 @@ const Figures = (() => {
       shape(body, headForm, "#675040", -.231, .73, -.100, .138, .164, .095);
       box(body, -.226, .78, -.182, .179, .059, .026, "#896c51");
     }
+    for (const joint of [body, ...legs, ...arms]) Surfaces.batch(joint);
     return { body, legs, arms };
   }
 

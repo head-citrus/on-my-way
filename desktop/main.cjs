@@ -1,9 +1,10 @@
 "use strict";
 
-const { app, BrowserWindow } = require("electron");
+const { app, BrowserWindow, Menu } = require("electron");
 const path = require("node:path");
 
 function createWindow() {
+  Menu.setApplicationMenu(null);
   const window = new BrowserWindow({
     title: "В дороге",
     width: 1380,

@@ -2,6 +2,15 @@
 
 (() => {
   const $ = id => document.getElementById(id);
+  const t = Locale.t;
+  const frontMenu = $("front-menu");
+  const resetConfirm = $("reset-confirm");
+  let hasProgress = false;
+  let started = false;
+  let menuPage = "actions";
+  $("language").value = Preferences.values.language;
+  $("language").addEventListener("change", event => Locale.set(event.target.value));
+  frontMenu.showModal();
   const view = $("view");
   const journal = $("journal");
   const conversation = $("conversation");
@@ -21,7 +30,10 @@
   try {
     const saved = JSON.parse(localStorage.getItem(storageKey));
     if (saved && Number.isFinite(saved.x) && Number.isFinite(saved.z) && Number.isFinite(saved.yaw)
-      && saved.entries && World.walkable(saved.x, saved.z)) state = { ...state, ...saved };
+      && saved.entries && World.walkable(saved.x, saved.z)) {
+      state = { ...state, ...saved };
+      hasProgress = true;
+    }
   } catch {
     // Play remains available when the browser restricts storage on local files.
     persistent = false;
@@ -31,13 +43,14 @@
 
   let renderer;
   try {
-    renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+    renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: "high-performance" });
   } catch {
     $("error").hidden = false;
+    $("front-error").hidden = false;
+    $("front-actions").hidden = true;
+    frontMenu.addEventListener("cancel", event => event.preventDefault());
     return;
   }
-  renderer.setPixelRatio(.82);
-  renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -95,6 +108,25 @@
   let regularSession;
   let nextFootfall = Math.PI * .5;
   let lastSoundAt = 0;
+  let pendingShadow = true;
+  let lastShadowAt = -Infinity;
+  let quality;
+
+  function applyQuality() {
+    quality = Preferences.presets[Preferences.values.quality];
+    renderer.setPixelRatio(quality.pixels);
+    renderer.shadowMap.enabled = sun.castShadow = quality.shadow > 0;
+    const size = Math.min(quality.shadow, renderer.capabilities.maxTextureSize);
+    if (!size || sun.shadow.mapSize.x !== size) {
+      sun.shadow.map?.dispose();
+      sun.shadow.map = null;
+      if (size) sun.shadow.mapSize.set(size, size);
+    }
+    World.setSceneryDensity(quality.grass);
+    lastShadowAt = -Infinity;
+    pendingShadow = true;
+    resize();
+  }
 
   function resize() {
     const { clientWidth: width, clientHeight: height } = view;
@@ -104,9 +136,11 @@
     needsRender = true;
   }
   new ResizeObserver(resize).observe(view);
-  resize();
+  applyQuality();
 
   function save() {
+    if (!started) return;
+    if (!regularSession) hasProgress = true;
     if (persistent && !regularSession) {
       try {
         localStorage.setItem(storageKey, JSON.stringify(state));
@@ -114,7 +148,7 @@
         persistent = false;
       }
     }
-    $("save-status").textContent = persistent ? "" : "Сохранение недоступно";
+    $("save-status").textContent = persistent ? "" : t("Сохранение недоступно");
     savedClock = state.clock;
     dirty = false;
   }
@@ -130,7 +164,7 @@
     state.unread = true;
     $("unread").hidden = false;
     if (!quiet) {
-      $("toast").textContent = "Новая запись в дневнике";
+      $("toast").textContent = t("Новая запись в дневнике");
       $("toast").hidden = false;
       clearTimeout(toastTimer);
       toastTimer = setTimeout(() => { $("toast").hidden = true; }, 2450);
@@ -155,18 +189,18 @@
   }
 
   function timeForJournal() {
-    if (state.watch) return "Карманные часы · " + exactTime();
+    if (state.watch) return t("Карманные часы · ") + exactTime();
     const hour = Math.floor(minuteOfDay() / 60);
-    if (hour < 5 || hour >= 21) return "По темноте, наверное, ночь.";
-    if (hour < 8) return "По свету, похоже, раннее утро.";
-    if (hour < 11) return "Ещё утро, судя по солнцу.";
-    if (hour < 14) return "Солнце высоко. Должно быть, около полудня.";
-    if (hour < 17) return "Судя по теням, уже после полудня.";
-    return "Похоже, близится вечер.";
+    if (hour < 5 || hour >= 21) return t("По темноте, наверное, ночь.");
+    if (hour < 8) return t("По свету, похоже, раннее утро.");
+    if (hour < 11) return t("Ещё утро, судя по солнцу.");
+    if (hour < 14) return t("Солнце высоко. Должно быть, около полудня.");
+    if (hour < 17) return t("Судя по теням, уже после полудня.");
+    return t("Похоже, близится вечер.");
   }
 
   function showJournal() {
-    if (conversation.open || map.open || developer.open) return;
+    if (conversation.open || map.open || developer.open || frontMenu.open || resetConfirm.open) return;
     if (journal.open) {
       journal.close();
       return;
@@ -175,8 +209,8 @@
       const row = document.createElement("li");
       const heading = document.createElement("b");
       const paragraph = document.createElement("p");
-      heading.textContent = title;
-      paragraph.textContent = detail;
+      heading.textContent = t(title);
+      paragraph.textContent = t(detail);
       row.append(heading, paragraph);
       return row;
     });
@@ -192,12 +226,12 @@
   }
 
   function renderConversation([speaker, speech, choices]) {
-    $("speaker").textContent = speaker;
-    $("speech").textContent = speech;
+    $("speaker").textContent = t(speaker);
+    $("speech").textContent = t(speech);
     $("choices").replaceChildren(...choices.map(choice => {
       const button = document.createElement("button");
       button.type = "button";
-      button.textContent = choice.label;
+      button.textContent = t(choice.label);
       button.addEventListener("click", () => {
         const next = choice.run?.();
         if (next) {
@@ -209,7 +243,7 @@
     }));
   }
 
-  const modalOpen = () => journal.open || conversation.open || map.open || developer.open;
+  const modalOpen = () => frontMenu.open || resetConfirm.open || journal.open || conversation.open || map.open || developer.open;
 
   function canInteract(target) {
     return (target.house ?? null) === (activeHouse ?? null)
@@ -294,20 +328,110 @@
     });
   }
   journal.addEventListener("close", () => $("journal-button").setAttribute("aria-expanded", "false"));
-  $("reset").addEventListener("click", () => {
-    if (!window.confirm("Удалить записи и вернуться к началу?")) return;
+  function resetRun() {
     state = fresh();
     zoom = state.zoom;
-    currentLocation = "";
-    body.position.set(state.x, World.height(state.x, state.z), state.z);
     body.rotation.y = Math.PI;
-    look.set(state.x, 0, state.z);
     Figures.pose(World.player, 0);
     stride = 0;
     nextFootfall = Math.PI * .5;
-    journal.close();
+    relocate(state.x, state.z);
     note("arrival", Story.opening, true);
+  }
+  $("reset").addEventListener("click", () => resetConfirm.showModal());
+  $("cancel-reset").addEventListener("click", () => resetConfirm.close());
+  $("confirm-reset").addEventListener("click", () => {
+    resetConfirm.close();
+    journal.close();
+    resetRun();
   });
+
+  function selectMenu(page) {
+    menuPage = page;
+    $("front-actions").hidden = page !== "actions";
+    $("front-settings").hidden = page !== "settings";
+    $("front-confirm").hidden = page !== "confirm";
+    $("continue-game").hidden = !hasProgress && !started;
+    $("continue-game").classList.toggle("front-primary", hasProgress || started);
+    $("new-game").classList.toggle("front-primary", !hasProgress && !started);
+    const focus = page === "settings" ? $("graphics") : page === "confirm" ? $("cancel-new")
+      : $("continue-game").hidden ? $("new-game") : $("continue-game");
+    focus.focus();
+  }
+
+  function showFront() {
+    if (modalOpen()) return;
+    keys.clear();
+    save();
+    frontMenu.showModal();
+    selectMenu("actions");
+  }
+
+  function enterGame(newGame) {
+    started = true;
+    currentLocation = "";
+    frontMenu.close();
+    keys.clear();
+    if (newGame) resetRun();
+    else {
+      note("arrival", Story.opening, true);
+      save();
+    }
+  }
+
+  function updateSettingsLabels() {
+    $("graphics-hint").textContent = t(quality.hint);
+    $("volume-value").textContent = Number($("volume").value) + "%";
+    $("fullscreen").textContent = t(document.fullscreenElement ? "Выйти из полноэкранного режима" : "Полноэкранный режим");
+  }
+  $("graphics").value = Preferences.values.quality;
+  $("volume").value = Math.round(Preferences.values.volume * 100);
+  updateSettingsLabels();
+  $("graphics").addEventListener("change", event => {
+    Preferences.set("quality", event.target.value);
+    applyQuality();
+    updateSettingsLabels();
+  });
+  $("volume").addEventListener("input", event => {
+    const volume = Number(event.target.value) / 100;
+    Preferences.set("volume", volume);
+    Soundscape.setVolume(volume);
+    updateSettingsLabels();
+  });
+  $("fullscreen").addEventListener("click", async () => {
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen();
+      else await document.documentElement.requestFullscreen();
+    } catch {
+      const error = $("front-error");
+      error.textContent = t("Полноэкранный режим недоступен.");
+      error.hidden = false;
+    }
+  });
+  document.addEventListener("fullscreenchange", updateSettingsLabels);
+  $("open-menu").addEventListener("click", showFront);
+  $("open-settings").addEventListener("click", () => selectMenu("settings"));
+  $("back-settings").addEventListener("click", () => selectMenu("actions"));
+  $("continue-game").addEventListener("click", () => enterGame(false));
+  $("new-game").addEventListener("click", () => {
+    if (hasProgress || started) selectMenu("confirm");
+    else enterGame(true);
+  });
+  $("confirm-new").addEventListener("click", () => {
+    if (regularSession) {
+      regularSession.restoreResidents();
+      regularSession = undefined;
+      $("dev-status").hidden = true;
+    }
+    enterGame(true);
+  });
+  $("cancel-new").addEventListener("click", () => selectMenu("actions"));
+  frontMenu.addEventListener("cancel", event => {
+    event.preventDefault();
+    if (menuPage !== "actions") selectMenu("actions");
+    else if (started) frontMenu.close();
+  });
+  selectMenu("actions");
 
   function relocate(x, z) {
     state.x = x;
@@ -349,7 +473,8 @@
   for (const [label, place] of devPlaces) {
     const button = document.createElement("button");
     button.type = "button";
-    button.textContent = label;
+    button.textContent = t(label);
+    Locale.onChange(() => { button.textContent = t(label); });
     button.addEventListener("click", () => {
       if (!regularSession) return;
       relocate(place.x, place.z);
@@ -395,11 +520,24 @@
     save();
   });
 
+  Locale.onChange(() => {
+    updateSettingsLabels();
+    currentLocation = "";
+    needsRender = true;
+    $("save-status").textContent = persistent ? "" : t("Сохранение недоступно");
+    $("toast").textContent = t("Новая запись в дневнике");
+    if (!$("front-error").hidden) $("front-error").textContent = t("Полноэкранный режим недоступен.");
+  });
   window.addEventListener("pointerdown", Soundscape.start);
   window.addEventListener("keydown", Soundscape.start);
   const movement = new Set(["KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "KeyQ", "KeyR"]);
   window.addEventListener("keydown", event => {
-    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    if (event.ctrlKey || event.metaKey || event.altKey || frontMenu.open || resetConfirm.open) return;
+    if (event.code === "Escape" && !event.repeat && !modalOpen()) {
+      event.preventDefault();
+      showFront();
+      return;
+    }
     if (event.code === "F2" && !event.repeat) {
       event.preventDefault();
       showDeveloper();
@@ -509,18 +647,18 @@
         ], { duration: 390, easing: "ease-in-out" });
         thresholdTimer = setTimeout(cut, 155);
       }
-      if (house) note("house-" + house.location, Story.visit(house.location));
+      if (house && started) note("house-" + house.location, Story.visit(house.location));
     }
     const span = World.crossing(state.x, state.z);
     const district = World.district(state.x, state.z);
-    if (span && Math.abs(state.x - (span.x1 + span.x2) / 2) < 2) note(span.id, Story.notes[span.id]);
-    if (district?.id === "moor") note("moor", Story.notes.moor);
-    if (district?.id === "mill") note("fields", Story.notes.fields);
+    if (started && span && Math.abs(state.x - (span.x1 + span.x2) / 2) < 2) note(span.id, Story.notes[span.id]);
+    if (started && district?.id === "moor") note("moor", Story.notes.moor);
+    if (started && district?.id === "mill") note("fields", Story.notes.fields);
     const location = house?.location ?? span?.name
       ?? (state.x > 16 && state.x < 30 && state.z < -3 && state.z > -19 ? "Восточный холм"
         : state.x > -2 && state.x < 6 && state.z > 3 && state.z < 12 ? "Старый причал" : district?.name ?? "");
     if (location !== currentLocation) {
-      locationName.textContent = location;
+      locationName.textContent = t(location);
       locationAnimation?.cancel();
       locationAnimation = locationName.animate([
         { opacity: 0 }, { opacity: 1, offset: .08 }, { opacity: 1, offset: .78 }, { opacity: 0 }
@@ -545,9 +683,10 @@
       marker.set(nearest.x, nearest.y + .27, nearest.z).project(camera);
       interaction.style.left = `${(1 + marker.x) * 50}%`;
       interaction.style.top = `${(1 - marker.y) * 50}%`;
-      if (interactButton.title !== nearest.label) {
-        interactButton.title = nearest.label;
-        interactButton.setAttribute("aria-label", nearest.label);
+      const label = t(nearest.label);
+      if (interactButton.title !== label) {
+        interactButton.title = label;
+        interactButton.setAttribute("aria-label", label);
       }
       interaction.hidden = Math.abs(marker.x) > .96 || Math.abs(marker.y) > .93;
     } else interaction.hidden = true;
@@ -557,7 +696,7 @@
     const dt = Math.min((time - (lastTime || time)) / 1000, .05);
     lastTime = time;
     move(dt);
-    if (FieldMap.survey(state)) dirty = true;
+    if (started && !frontMenu.open && FieldMap.survey(state)) dirty = true;
     const paused = modalOpen() || document.hidden;
     if (!paused && time - lastWorldTick > 95) {
       const elapsed = Math.min((time - (lastWorldTick || time)) / 1000, .22);
@@ -594,7 +733,7 @@
       }
     }
     if (time - lastSoundAt > 100) {
-      Soundscape.update(state.clock, Boolean(activeHouse), Math.abs(state.x - World.river(state.z)));
+      Soundscape.update(state.clock, Boolean(activeHouse), Math.abs(state.x - World.river(state.z)), frontMenu.open);
       lastSoundAt = time;
     }
     const ground = activeHouse ? activeHouse.y + .19 : World.height(state.x, state.z);
@@ -657,7 +796,16 @@
       sun.target.position.set(lightX, 0, lightZ);
       sun.shadow.needsUpdate = true;
     }
+    if (sun.shadow.needsUpdate) {
+      pendingShadow = true;
+      sun.shadow.needsUpdate = false;
+    }
     if (needsRender) {
+      if (quality.shadow && pendingShadow && time - lastShadowAt >= quality.shadowInterval) {
+        sun.shadow.needsUpdate = true;
+        lastShadowAt = time;
+        pendingShadow = false;
+      }
       sun.position.copy(sun.target.position).add(lightOffset);
       World.setFoliageFocus(body.position);
       renderer.render(scene, camera);
@@ -669,8 +817,6 @@
   World.streamAround(state.x, state.z);
   World.interiors(World.insideHouse(state.x, state.z));
   World.consequences(state);
-  note("arrival", Story.opening, true);
   $("unread").hidden = !state.unread;
-  save();
   requestAnimationFrame(draw);
 })();

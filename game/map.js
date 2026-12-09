@@ -157,7 +157,7 @@ const FieldMap = (() => {
     ctx.stroke();
     ctx.fillStyle = "#654f38";
     ctx.font = "22px Georgia";
-    ctx.fillText("С", 74, 48);
+    ctx.fillText(Locale.t("С"), 74, 48);
 
     const texture = new THREE.CanvasTexture(canvas);
     texture.colorSpace = THREE.SRGBColorSpace;
@@ -280,7 +280,7 @@ const FieldMap = (() => {
         const [x, z] = cell.split(":").map(Number);
         return Math.hypot((x + .5) * size - place.x, (z + .5) * size - place.z) < place.radius;
       })) continue;
-      const label = paperLabel(place.name);
+      const label = paperLabel(Locale.t(place.name));
       label.position.set(place.x, elevation(state, place.x, place.z) + 5.4, place.z - 4);
       model.add(label);
     }

@@ -54,5 +54,57 @@ const Surfaces = (() => {
     return map;
   }
 
-  return { texture };
+  // Bake local, solid pieces while leaving moving joints and shader-driven surfaces separate.
+  function batch(parent, meshes = parent.children) {
+    const groups = new Map();
+    for (const mesh of meshes) {
+      if (!mesh.isMesh || !mesh.material.isMeshStandardMaterial || mesh.material.vertexColors ||
+        !mesh.geometry.attributes.uv || mesh.children.length) continue;
+      const m = mesh.material;
+      const key = [m.map?.uuid, m.side, m.roughness, m.metalness, mesh.castShadow, mesh.receiveShadow].join(":");
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(mesh);
+    }
+    const position = new THREE.Vector3();
+    const normal = new THREE.Vector3();
+    const normalsMatrix = new THREE.Matrix3();
+    for (const pieces of groups.values()) {
+      if (pieces.length < 2) continue;
+      const positions = [], normals = [], uvs = [], colors = [], indices = [];
+      for (const mesh of pieces) {
+        mesh.updateMatrix();
+        normalsMatrix.getNormalMatrix(mesh.matrix);
+        const { position: p, normal: n, uv } = mesh.geometry.attributes;
+        const index = mesh.geometry.index;
+        const start = positions.length / 3;
+        const { r, g, b } = mesh.material.color;
+        for (let i = 0; i < p.count; i++) {
+          position.fromBufferAttribute(p, i).applyMatrix4(mesh.matrix);
+          normal.fromBufferAttribute(n, i).applyNormalMatrix(normalsMatrix);
+          positions.push(position.x, position.y, position.z);
+          normals.push(normal.x, normal.y, normal.z);
+          colors.push(r, g, b);
+          uvs.push(uv.getX(i), uv.getY(i));
+        }
+        for (let i = 0; i < (index?.count ?? p.count); i++) indices.push(start + (index ? index.getX(i) : i));
+      }
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+      geometry.setAttribute("normal", new THREE.Float32BufferAttribute(normals, 3));
+      geometry.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
+      geometry.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
+      geometry.setIndex(indices);
+      const first = pieces[0];
+      const material = first.material.clone();
+      material.color.set(0xffffff);
+      material.vertexColors = true;
+      const batch = new THREE.Mesh(geometry, material);
+      batch.castShadow = first.castShadow;
+      batch.receiveShadow = first.receiveShadow;
+      parent.remove(...pieces);
+      parent.add(batch);
+    }
+  }
+
+  return { texture, batch };
 })();

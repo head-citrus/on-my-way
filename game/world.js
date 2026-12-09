@@ -21,6 +21,7 @@ const World = (() => {
   const chunkSize = 20;
 
   let chunkRange = "";
+  let grassDensity = 1;
   const bounds = { minX: -70, maxX: 70, minZ: -88, maxZ: 52 };
   const districts = [
     { id: "elderbrook", name: "Элдербрук", x: -9, z: 0, radius: 26 },
@@ -164,6 +165,10 @@ const World = (() => {
           transform.updateMatrix();
           batch.setMatrixAt(index, transform.matrix);
         });
+        if (geometry === grass || geometry === bloom) {
+          batch.userData.fullCount = items.length;
+          batch.count = Math.max(1, Math.round(items.length * grassDensity));
+        }
         batch.receiveShadow = true;
         batch.castShadow = geometry === crownShape || geometry === trunkShape;
         group.add(batch);
@@ -433,18 +438,23 @@ const World = (() => {
     canvas.width = 512;
     canvas.height = 96;
     const ctx = canvas.getContext("2d");
-    ctx.fillStyle = "#304637";
-    ctx.fillRect(0, 0, 512, 96);
-    ctx.strokeStyle = "#cbb68a";
-    ctx.lineWidth = 3;
-    ctx.strokeRect(8, 8, 496, 80);
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.font = "42px Georgia";
-    ctx.fillStyle = "#f4e3b8";
-    ctx.fillText(label, 256, 50, 460);
     const texture = new THREE.CanvasTexture(canvas);
     texture.colorSpace = THREE.SRGBColorSpace;
+    const paint = () => {
+      ctx.fillStyle = "#304637";
+      ctx.fillRect(0, 0, 512, 96);
+      ctx.strokeStyle = "#cbb68a";
+      ctx.lineWidth = 3;
+      ctx.strokeRect(8, 8, 496, 80);
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.font = "42px Georgia";
+      ctx.fillStyle = "#f4e3b8";
+      ctx.fillText(Locale.t(label), 256, 50, 460);
+      texture.needsUpdate = true;
+    };
+    paint();
+    Locale.onChange(paint);
     const board = new Mesh(new THREE.PlaneGeometry(w, w * .1875), new THREE.MeshBasicMaterial({ map: texture }));
     board.position.set(0, y, z);
     group.add(board);
@@ -459,6 +469,7 @@ const World = (() => {
     box(frame, 0, 0, .113, .045, .78, .025, "#d5bea0");
     box(frame, 0, 0, .113, .70, .045, .025, "#d5bea0");
     box(frame, 0, -.49, .08, .95, .10, .20, "#b29c7b");
+    Surfaces.batch(frame);
     parent.add(frame);
   }
 
@@ -934,6 +945,17 @@ const World = (() => {
   person("tom", .1, 6.6, "Поговорить с Томом", -.9, [2.4, 5.5]);
   person("nell", -16.65, -2.98, "Поговорить с Нелл", .29, [-16.75, -4.9]);
   buildOutlyingDistricts();
+  for (const house of houses) {
+    for (const group of [house.group, house.exterior, house.shell]) Surfaces.batch(group);
+  }
+  const staticCells = new Map();
+  for (const mesh of outdoors.children) {
+    if (!mesh.isMesh || mesh.material.vertexColors) continue;
+    const key = chunkKey(mesh.position.x, mesh.position.z);
+    if (!staticCells.has(key)) staticCells.set(key, []);
+    staticCells.get(key).push(mesh);
+  }
+  for (const pieces of staticCells.values()) Surfaces.batch(outdoors, pieces);
   flushDecorations(outdoors, decorations);
   decorations.clear();
 
@@ -1020,6 +1042,17 @@ const World = (() => {
     });
   }
 
+  function setSceneryDensity(density) {
+    grassDensity = density;
+    outdoors.traverse(mesh => {
+      const count = mesh.userData.fullCount;
+      if (count) {
+        mesh.count = Math.max(1, Math.round(count * density));
+        mesh.boundingSphere = null;
+      }
+    });
+  }
+
   function showLetter(visible) {
     if (letter.visible === visible) return false;
     letter.visible = visible;
@@ -1027,5 +1060,5 @@ const World = (() => {
   }
 
   return { scene, player, targets, height, walkable, insideHouse, interiors, bridgeside, consequences,
-    streamAround, animate, showLetter, captureResidents, setFoliageFocus, ground, river, roads, houses, housePoint, dockside, bounds, districts, district, bridges, crossing, stepSurface, landmarks };
+    streamAround, animate, showLetter, captureResidents, setFoliageFocus, ground, river, roads, houses, housePoint, dockside, bounds, districts, district, bridges, crossing, stepSurface, landmarks, setSceneryDensity };
 })();

@@ -8,6 +8,8 @@
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="game/style.css">
   <script defer src="vendor/three.min.js"></script>
+  <script defer src="game/english.js"></script>
+  <script defer src="game/locale.js"></script>
   <script defer src="game/surfaces.js"></script>
   <script defer src="game/characters.js"></script>
   <script defer src="game/world.js"></script>
@@ -28,6 +30,7 @@
       <span class="watch-face" aria-hidden="true"></span><span id="watch-time"></span>
     </time>
     <div class="field-buttons">
+    <button id="open-menu" class="journal-button" type="button" aria-controls="front-menu">Меню</button>
     <button id="map-button" class="journal-button" type="button" aria-controls="map">Карта <kbd>M</kbd></button>
     <button id="journal-button" class="journal-button" type="button" aria-controls="journal" aria-expanded="false">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6v14m0-14c-3-3-6-3-9-2v14c3-1 6-1 9 2 3-3 6-3 9-2V4c-3-1-6-1-9 2Z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>
@@ -35,6 +38,45 @@
     </button>
     </div>
   </header>
+  <dialog id="front-menu" class="front-menu" aria-labelledby="front-title">
+    <div class="front-language">
+      <label for="language">Язык</label>
+      <select id="language"><option value="ru" lang="ru">Русский</option><option value="en" lang="en">English</option></select>
+    </div>
+    <div class="front-content">
+      <p class="front-date">Элдербрук · Сентябрь 1912</p>
+      <h1 id="front-title">В дороге</h1>
+      <div id="front-actions" class="front-actions">
+        <button id="continue-game" class="front-primary" type="button" hidden>Продолжить</button>
+        <button id="new-game" type="button">Новая игра</button>
+        <button id="open-settings" type="button">Настройки</button>
+      </div>
+      <div id="front-settings" class="front-settings" hidden>
+        <h2>Настройки</h2>
+        <label for="graphics">Качество графики</label>
+        <select id="graphics">
+          <option value="low">Низкое</option><option value="medium">Среднее</option><option value="high">Высокое</option><option value="ultra">Ультра</option>
+        </select>
+        <p id="graphics-hint"></p>
+        <label for="volume">Громкость</label>
+        <div class="volume-row"><input id="volume" type="range" min="0" max="100" step="1"><output id="volume-value" for="volume"></output></div>
+        <button id="fullscreen" type="button">Полноэкранный режим</button>
+        <button id="back-settings" type="button">Назад</button>
+      </div>
+      <div id="front-confirm" class="front-settings" hidden>
+        <h2>Начать новую игру?</h2>
+        <p>Текущее прохождение будет заменено.</p>
+        <button id="confirm-new" type="button">Начать заново</button>
+        <button id="cancel-new" type="button">Отмена</button>
+      </div>
+      <p id="front-error" role="alert" hidden>Для запуска игры нужен браузер с поддержкой WebGL 2 и включённым аппаратным ускорением.</p>
+    </div>
+  </dialog>
+  <dialog id="reset-confirm" class="developer" aria-labelledby="reset-title">
+    <h1 id="reset-title">Удалить записи и вернуться к началу?</h1>
+    <button id="confirm-reset" type="button">Начать заново</button>
+    <button id="cancel-reset" type="button">Отмена</button>
+  </dialog>
   <main id="stage" aria-label="Игровая сцена">
     <div id="view"></div>
     <div class="vignette" aria-hidden="true"></div>

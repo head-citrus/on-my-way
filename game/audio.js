@@ -9,6 +9,7 @@ const Soundscape = (() => {
   let water;
   let noise;
   let muted = false;
+  let volume = Preferences.values.volume;
 
   function filter(type, frequency) {
     const node = audio.createBiquadFilter();
@@ -34,7 +35,7 @@ const Soundscape = (() => {
       if (!audio) {
         audio = new AudioContext();
         master = audio.createGain();
-        master.gain.value = muted ? 0 : .58;
+        master.gain.value = muted ? 0 : .58 * volume;
         master.connect(audio.destination);
         outside = audio.createGain();
         outside.gain.value = 0;
@@ -57,10 +58,10 @@ const Soundscape = (() => {
     }
   }
 
-  function update(clock, indoors, riverDistance) {
+  function update(clock, indoors, riverDistance, menu) {
     if (!water || audio.state !== "running") return;
     const t = audio.currentTime;
-    outside.gain.setTargetAtTime(indoors ? .13 : 1, t, .19);
+    outside.gain.setTargetAtTime(menu ? 0 : indoors ? .13 : 1, t, .19);
     muffling.frequency.setTargetAtTime(indoors ? 290 : 3600, t, .16);
     wind.setTargetAtTime(.068 + Math.sin(clock * .71) * .022, t, .25);
     water.setTargetAtTime(.16 / (1 + riverDistance * .27), t, .23);
@@ -86,7 +87,7 @@ const Soundscape = (() => {
     const clip = clips[index];
     last.set(surface, index);
     clip.currentTime = 0;
-    clip.volume = volumes[surface] * (.89 + Math.random() * .2);
+    clip.volume = volume * volumes[surface] * (.89 + Math.random() * .2);
     clip.playbackRate = .94 + Math.random() * .13;
     clip.play().catch(() => {});
   }
@@ -94,8 +95,13 @@ const Soundscape = (() => {
   function toggle() {
     muted = !muted;
     for (const clips of samples.values()) for (const clip of clips) clip.muted = muted;
-    if (master) master.gain.setTargetAtTime(muted ? 0 : .58, audio.currentTime, .07);
+    if (master) master.gain.setTargetAtTime(muted ? 0 : .58 * volume, audio.currentTime, .07);
   }
 
-  return { start, update, footstep, toggle };
+  function setVolume(value) {
+    volume = value;
+    if (master) master.gain.setTargetAtTime(muted ? 0 : .58 * volume, audio.currentTime, .07);
+  }
+
+  return { start, update, footstep, toggle, setVolume };
 })();
