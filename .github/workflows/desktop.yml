@@ -27,6 +27,36 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+      - name: Smoke test the Windows source ZIP
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $archive = Join-Path $env:RUNNER_TEMP 'on-my-way-source.zip'
+          $source = Join-Path $env:RUNNER_TEMP 'On My Way source'
+          $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP 'On My Way cache'
+          git archive --format=zip -o $archive HEAD
+          if ($LASTEXITCODE -ne 0) { throw 'Could not archive the source.' }
+          Expand-Archive -LiteralPath $archive -DestinationPath $source
+          Push-Location $source
+          try {
+            cmd.exe /d /c 'start-windows.cmd < nul'
+            if ($LASTEXITCODE -ne 0) { throw 'Windows launcher failed.' }
+            $window = $null
+            for ($attempt = 0; $attempt -lt 30; $attempt++) {
+              $window = Get-Process -Name electron -ErrorAction SilentlyContinue |
+                Where-Object { $_.MainWindowHandle -ne 0 -and $_.Path -like "$env:LOCALAPPDATA\OnMyWay\*" } |
+                Select-Object -First 1
+              if ($window) { break }
+              Start-Sleep -Seconds 1
+            }
+            if (-not $window) { throw 'Electron opened no window.' }
+            Write-Host "Launched $($window.MainWindowTitle) from a source ZIP."
+          } finally {
+            Get-Process -Name electron -ErrorAction SilentlyContinue |
+              Where-Object { $_.Path -like "$env:LOCALAPPDATA\OnMyWay\*" } |
+              Stop-Process -Force
+            Pop-Location
+          }
       - uses: actions/setup-node@v4
         with:
           node-version: 24
