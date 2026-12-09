@@ -5,10 +5,14 @@
   const view = $("view");
   const journal = $("journal");
   const conversation = $("conversation");
+  const map = $("map");
+  const developer = $("developer");
+  const locationName = $("location-name");
+  const interactButton = $("interact-button");
   const interaction = $("interaction");
   const keys = new Set();
   const storageKey = "on-my-way.elderbrook.v1";
-  const fresh = () => ({ x: -8, z: 7.6, yaw: .45, clock: 0, watch: false, entries: {}, cargo: null, cargoAt: 0, adaSource: null, seeds: null, speech: 0, unread: false });
+  const fresh = () => ({ zoom: .48, survey: {}, x: -8, z: 7.6, yaw: .45, clock: 0, watch: false, entries: {}, cargo: null, cargoAt: 0, adaSource: null, seeds: null, speech: 0, unread: false });
   let state = fresh();
   let persistent = true;
   try {
@@ -20,6 +24,8 @@
     persistent = false;
   }
 
+  state.zoom = Number.isFinite(state.zoom) ? THREE.MathUtils.clamp(state.zoom, 0, 1) : .48;
+
   let renderer;
   try {
     renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
@@ -27,17 +33,17 @@
     $("error").hidden = false;
     return;
   }
-  renderer.setPixelRatio(.64);
+  renderer.setPixelRatio(.82);
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.26;
+  renderer.toneMappingExposure = 1.14;
   view.append(renderer.domElement);
   const scene = World.scene;
-  const sky = new THREE.HemisphereLight("#ffedc7", "#889474", 1.62);
+  const sky = new THREE.HemisphereLight("#dce3db", "#747c5d", 1.62);
   scene.add(sky);
-  const sun = new THREE.DirectionalLight("#fff0cf", 2.45);
+  const sun = new THREE.DirectionalLight("#f4e3c8", 2.45);
   sun.position.set(-23, 36, 11);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
@@ -56,11 +62,22 @@
   const look = new THREE.Vector3(state.x, 0, state.z);
   const offset = new THREE.Vector3();
   const marker = new THREE.Vector3();
+  const pointer = new THREE.Vector2();
+  const ray = new THREE.Raycaster();
+  const hit = new THREE.Vector3();
+  const bounds = new THREE.Box3();
+  const range = 2.25;
+  let aspect = 1;
+  let zoom = state.zoom;
+  let interiorBlend = 0;
   const { body, legs } = World.player;
   body.position.set(state.x, World.height(state.x, state.z), state.z);
   let nearest = null;
-  let activeHouse = null;
+  let activeHouse;
+  let thresholdAnimation;
+  let thresholdTimer;
   let currentLocation = "";
+  let locationAnimation;
   let toastTimer;
   let lastTime = 0;
   let saveAt = 0;
@@ -69,18 +86,17 @@
   let needsRender = true;
   let lastWorldTick = 0;
   let lastLightMinute = -1;
+  let lastWaterAt = 0;
+  let residentsMoved = false;
   let savedClock = 0;
+  let regularSession;
+  let lastStep = 0;
+  let lastSoundAt = 0;
 
   function resize() {
     const { clientWidth: width, clientHeight: height } = view;
     if (!width || !height) return;
-    const aspect = width / height;
-    const half = Math.max(12.1, 10.1 / aspect);
-    camera.top = half;
-    camera.bottom = -half;
-    camera.left = -half * aspect;
-    camera.right = half * aspect;
-    camera.updateProjectionMatrix();
+    aspect = width / height;
     renderer.setSize(width, height, false);
     needsRender = true;
   }
@@ -88,7 +104,7 @@
   resize();
 
   function save() {
-    if (persistent) {
+    if (persistent && !regularSession) {
       try {
         localStorage.setItem(storageKey, JSON.stringify(state));
       } catch {
@@ -134,7 +150,7 @@
   }
 
   function showJournal() {
-    if (conversation.open) return;
+    if (conversation.open || map.open || developer.open) return;
     if (journal.open) {
       journal.close();
       return;
@@ -177,19 +193,74 @@
     }));
   }
 
-  function interact() {
-    if (!nearest || journal.open || conversation.open) return;
-    const result = Story.interact(nearest.id, state, note);
+  const modalOpen = () => journal.open || conversation.open || map.open || developer.open;
+
+  function canInteract(target) {
+    return (target.house ?? null) === (activeHouse ?? null)
+      && (target.id !== "watch" || !state.watch)
+      && (target.id !== "cargoLetter" || Story.letterArrived(state))
+      && Math.hypot(state.x - target.x, state.z - target.z) <= range;
+  }
+
+  function interact(target) {
+    if (!target || modalOpen() || !canInteract(target)) return;
+    const result = Story.interact(target.id, state, note);
     if (!result) return;
-    Portraits.draw($("portrait"), nearest.id);
+    Portraits.draw($("portrait"), target.id);
     renderConversation(result);
     keys.clear();
     conversation.showModal();
   }
 
   $("journal-button").addEventListener("click", showJournal);
-  $("interact-button").addEventListener("click", interact);
-  for (const dialog of [journal, conversation]) {
+  interactButton.addEventListener("click", () => interact(nearest));
+  view.addEventListener("click", event => {
+    if (event.button !== 0 || modalOpen()) return;
+    const rect = view.getBoundingClientRect();
+    pointer.set((event.clientX - rect.left) / rect.width * 2 - 1, 1 - (event.clientY - rect.top) / rect.height * 2);
+    ray.setFromCamera(pointer, camera);
+    let targetHit;
+    let distance = Infinity;
+    for (const target of World.targets) {
+      if (!canInteract(target)) continue;
+      const width = target.id === "garden" ? .85 : .36;
+      bounds.min.set(target.x - width, target.y - (target.person ? 1.65 : .26), target.z - width);
+      bounds.max.set(target.x + width, target.y + .16, target.z + width);
+      if (!ray.ray.intersectBox(bounds, hit)) continue;
+      const depth = ray.ray.origin.distanceToSquared(hit);
+      if (depth < distance) {
+        distance = depth;
+        targetHit = target;
+      }
+    }
+    interact(targetHit);
+  });
+  function changeZoom(amount) {
+    if (modalOpen()) return;
+    state.zoom = THREE.MathUtils.clamp(state.zoom + amount, 0, 1);
+    dirty = true;
+  }
+  view.addEventListener("wheel", event => {
+    if (event.ctrlKey || event.metaKey) return;
+    event.preventDefault();
+    const scale = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? 110 : 1;
+    changeZoom(THREE.MathUtils.clamp(event.deltaY * scale * .0018, -.23, .23));
+  }, { passive: false });
+  $("zoom-in").addEventListener("click", () => changeZoom(-.2));
+  $("zoom-out").addEventListener("click", () => changeZoom(.2));
+
+  function showMap() {
+    if (map.open) {
+      map.close();
+      return;
+    }
+    if (modalOpen()) return;
+    keys.clear();
+    FieldMap.draw($("map-canvas"), state);
+    map.showModal();
+  }
+  $("map-button").addEventListener("click", showMap);
+  for (const dialog of [journal, conversation, map, developer]) {
     dialog.querySelector(".close").addEventListener("click", () => dialog.close());
     dialog.addEventListener("click", event => {
       if (event.target !== dialog) return;
@@ -202,6 +273,8 @@
   $("reset").addEventListener("click", () => {
     if (!window.confirm("Удалить записи и вернуться к началу?")) return;
     state = fresh();
+    zoom = state.zoom;
+    currentLocation = "";
     body.position.set(state.x, World.height(state.x, state.z), state.z);
     body.rotation.y = Math.PI;
     look.set(state.x, 0, state.z);
@@ -210,18 +283,121 @@
     note("arrival", Story.opening, true);
   });
 
+  function relocate(x, z) {
+    state.x = x;
+    state.z = z;
+    look.set(x, World.height(x, z) + .72, z);
+    body.position.set(x, World.height(x, z), z);
+    currentLocation = "";
+    needsRender = true;
+    sun.shadow.needsUpdate = true;
+    updatePlace();
+  }
+
+  function showDeveloper() {
+    if (developer.open) {
+      developer.close();
+      return;
+    }
+    if (modalOpen()) return;
+    if (!regularSession) {
+      save();
+      regularSession = { state, restoreResidents: World.captureResidents() };
+      state = structuredClone(state);
+      $("dev-status").hidden = false;
+    }
+    keys.clear();
+    developer.showModal();
+  }
+
+  const devPlaces = [
+    ["Элдербрук", { x: -8, z: 7.6 }],
+    ...World.houses.map(house => [house.location, World.housePoint(house, 0, .8)]),
+    ["Мост", { x: 6, z: -2.7 }],
+    ["Причал", { x: -1.6, z: 6.7 }],
+    ["Восточный холм", { x: 22.8, z: -10.6 }]
+  ];
+  for (const [label, place] of devPlaces) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = label;
+    button.addEventListener("click", () => {
+      if (!regularSession) return;
+      relocate(place.x, place.z);
+      developer.close();
+    });
+    $("dev-places").append(button);
+  }
+  for (const button of developer.querySelectorAll("[data-time]")) {
+    button.addEventListener("click", () => {
+      if (!regularSession) return;
+      state.clock += Number(button.dataset.time);
+      World.showLetter(Story.letterArrived(state));
+      sun.shadow.needsUpdate = true;
+      needsRender = true;
+      developer.close();
+    });
+  }
+  $("dev-learn").addEventListener("click", () => {
+    if (!regularSession) return;
+    for (const id of ["ledger", "tom", "innBook", "postBook", "garden"]) note(id, Story.notes[id], true);
+    developer.close();
+  });
+  $("dev-watch").addEventListener("click", () => {
+    if (!regularSession) return;
+    state.watch = true;
+    note("tookWatch", Story.notes.tookWatch, true);
+    developer.close();
+  });
+  $("dev-exit").addEventListener("click", () => {
+    if (!regularSession) return;
+    state = regularSession.state;
+    regularSession.restoreResidents();
+    regularSession = undefined;
+    $("dev-status").hidden = true;
+    $("unread").hidden = !state.unread;
+    clearTimeout(toastTimer);
+    $("toast").hidden = true;
+    zoom = state.zoom;
+    relocate(state.x, state.z);
+    World.consequences(state);
+    World.showLetter(Story.letterArrived(state));
+    developer.close();
+    save();
+  });
+
+  window.addEventListener("pointerdown", Soundscape.start);
+  window.addEventListener("keydown", Soundscape.start);
   const movement = new Set(["KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "KeyQ", "KeyR"]);
   window.addEventListener("keydown", event => {
     if (event.ctrlKey || event.metaKey || event.altKey) return;
+    if (event.code === "F2" && !event.repeat) {
+      event.preventDefault();
+      showDeveloper();
+      return;
+    }
+    if (event.code === "KeyV" && !event.repeat) {
+      Soundscape.toggle();
+      return;
+    }
     if (event.code === "KeyJ" && !event.repeat) {
       showJournal();
       return;
     }
-    if (conversation.open || journal.open) return;
+    if (event.code === "KeyM" && !event.repeat) {
+      showMap();
+      return;
+    }
+    if (modalOpen()) return;
+    if (["Equal", "Minus", "NumpadAdd", "NumpadSubtract"].includes(event.code)) {
+      event.preventDefault();
+      changeZoom(event.code === "Equal" || event.code === "NumpadAdd" ? -.15 : .15);
+      return;
+    }
     if (movement.has(event.code)) {
       event.preventDefault();
       keys.add(event.code);
-    } else if (event.code === "KeyE" && !event.repeat) interact();
+    } else if (event.code === "KeyE" && !event.repeat) interact(nearest);
   });
   window.addEventListener("keyup", event => keys.delete(event.code));
   window.addEventListener("blur", () => { keys.clear(); if (dirty) save(); });
@@ -264,6 +440,10 @@
       if (needsStep) {
         body.rotation.y = Math.atan2(dx, dz);
         stride += step * 6.5;
+        if (stride - lastStep > 3.2) {
+          Soundscape.footstep(Boolean(activeHouse) || World.bridgeside(state.x, state.z) || World.dockside(state.x, state.z));
+          lastStep = stride;
+        }
         dirty = true;
       }
     }
@@ -281,10 +461,21 @@
   function updatePlace() {
     const house = World.insideHouse(state.x, state.z);
     if (house !== activeHouse) {
-      World.interiors(house);
-      sun.shadow.needsUpdate = true;
-      needsRender = true;
       activeHouse = house;
+      clearTimeout(thresholdTimer);
+      thresholdAnimation?.cancel();
+      const cut = () => {
+        World.interiors(house);
+        sun.shadow.needsUpdate = true;
+        needsRender = true;
+      };
+      if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) cut();
+      else {
+        thresholdAnimation = $("threshold").animate([
+          { opacity: 0 }, { opacity: 1, offset: .33 }, { opacity: 0 }
+        ], { duration: 390, easing: "ease-in-out" });
+        thresholdTimer = setTimeout(cut, 155);
+      }
       if (house) note("house-" + house.location, Story.visit(house.location));
     }
     const onBridge = World.bridgeside(state.x, state.z);
@@ -293,30 +484,34 @@
       : state.x > 16 && state.z < -3 ? "Восточный холм"
       : state.x > -2 && state.x < 3 && state.z > 3 && state.z < 12 ? "Старый причал" : "Элдербрук");
     if (location !== currentLocation) {
-      $("location-name").textContent = location;
+      locationName.textContent = location;
+      locationAnimation?.cancel();
+      locationAnimation = locationName.animate([
+        { opacity: 0 }, { opacity: 1, offset: .08 }, { opacity: 1, offset: .78 }, { opacity: 0 }
+      ], 3400);
       currentLocation = location;
     }
   }
 
   function updatePrompt() {
     nearest = null;
-    let range = 2.25;
+    let distance = Infinity;
     for (const target of World.targets) {
-      if (target.house && target.house !== activeHouse) continue;
-      if (target.id === "watch" && state.watch) continue;
-      if (target.id === "cargoLetter" && !Story.letterArrived(state)) continue;
-      const distance = Math.hypot(state.x - target.x, state.z - target.z);
-      if (distance < range) {
-        nearest = target;
-        range = distance;
-      }
+      if (!canInteract(target)) continue;
+      const separation = Math.hypot(state.x - target.x, state.z - target.z);
+      if (separation >= distance) continue;
+      nearest = target;
+      distance = separation;
     }
-    if (nearest && !journal.open && !conversation.open) {
-      marker.set(nearest.x, nearest.y + .40, nearest.z).project(camera);
+    if (nearest && !modalOpen()) {
+      marker.set(nearest.x, nearest.y + .27, nearest.z).project(camera);
       interaction.style.left = `${(1 + marker.x) * 50}%`;
       interaction.style.top = `${(1 - marker.y) * 50}%`;
-      $("interact-button").lastElementChild.textContent = nearest.label;
-      interaction.hidden = false;
+      if (interactButton.title !== nearest.label) {
+        interactButton.title = nearest.label;
+        interactButton.setAttribute("aria-label", nearest.label);
+      }
+      interaction.hidden = Math.abs(marker.x) > .96 || Math.abs(marker.y) > .93;
     } else interaction.hidden = true;
   }
 
@@ -324,15 +519,13 @@
     const dt = Math.min((time - (lastTime || time)) / 1000, .05);
     lastTime = time;
     move(dt);
-    if (World.streamAround(state.x, state.z)) {
-      sun.shadow.needsUpdate = true;
-      needsRender = true;
-    }
-    const paused = journal.open || conversation.open || document.hidden;
+    if (FieldMap.survey(state)) dirty = true;
+    const paused = modalOpen() || document.hidden;
     if (!paused && time - lastWorldTick > 95) {
       const elapsed = Math.min((time - (lastWorldTick || time)) / 1000, .22);
       state.clock += elapsed;
-      if (World.animate(state.clock, elapsed, state, paused)) sun.shadow.needsUpdate = true;
+      if (residentsMoved && !activeHouse) sun.shadow.needsUpdate = true;
+      residentsMoved = false;
       if (World.showLetter(Story.letterArrived(state))) sun.shadow.needsUpdate = true;
       if (state.clock - savedClock >= 10) dirty = true;
       const minute = Math.floor(minuteOfDay() / 4) * 4;
@@ -350,6 +543,21 @@
       lastWorldTick = time;
     }
     updatePlace();
+    if (!activeHouse && !paused) {
+      const visualClock = state.clock + Math.min((time - lastWorldTick) / 1000, .22);
+      if (World.animate(visualClock, dt, state, false)) {
+        residentsMoved = true;
+        needsRender = true;
+      }
+      if (time - lastWaterAt > 44) {
+        needsRender = true;
+        lastWaterAt = time;
+      }
+    }
+    if (time - lastSoundAt > 100) {
+      Soundscape.update(state.clock, Boolean(activeHouse), Math.abs(state.x - World.river(state.z)));
+      lastSoundAt = time;
+    }
     const ground = World.height(state.x, state.z) + (activeHouse ? .19 : 0);
     if (body.position.x !== state.x || body.position.z !== state.z || body.position.y !== ground) {
       body.position.set(state.x, ground, state.z);
@@ -357,21 +565,48 @@
       needsRender = true;
     }
     offset.set(Math.sin(state.yaw), 0, Math.cos(state.yaw));
-    const smoothing = 1 - Math.exp(-10 * dt);
-    const focusX = state.x - offset.x * 3.75 - look.x;
-    const focusZ = state.z - offset.z * 3.75 - look.z;
-    const focusY = ground * .75 - look.y;
-    if (Math.abs(focusX) + Math.abs(focusZ) + Math.abs(focusY) > .001) {
-      look.x += focusX * smoothing;
-      look.z += focusZ * smoothing;
-      look.y += focusY * smoothing;
+    const zoomEase = 1 - Math.exp(-10 * dt);
+    const followEase = 1 - Math.exp(-4.2 * dt);
+    if (Math.abs(state.zoom - zoom) > .0005) {
+      zoom += (state.zoom - zoom) * zoomEase;
       needsRender = true;
     }
-    camera.position.copy(look).addScaledVector(offset, 29);
-    camera.position.y += 25.5;
+    const interiorTarget = activeHouse ? 1 : 0;
+    if (Math.abs(interiorTarget - interiorBlend) > .0005) {
+      interiorBlend += (interiorTarget - interiorBlend) * zoomEase;
+      needsRender = true;
+    }
+    const half = THREE.MathUtils.lerp(5.9 - 2.8 * interiorBlend, 15.4 - 7.9 * interiorBlend, zoom);
+    const halfWidth = Math.max(half * aspect, 5 - 1.8 * interiorBlend);
+    const halfHeight = halfWidth / aspect;
+    const pitch = THREE.MathUtils.degToRad(THREE.MathUtils.lerp(25, 74, zoom));
+    const distance = THREE.MathUtils.lerp(29, 48, zoom);
+    const lead = THREE.MathUtils.lerp(THREE.MathUtils.lerp(1.05, 2.35, zoom), .30, interiorBlend);
+    const focusX = state.x - offset.x * lead - look.x;
+    const focusZ = state.z - offset.z * lead - look.z;
+    const focusY = ground + .72 - look.y;
+    if (Math.abs(focusX) + Math.abs(focusZ) + Math.abs(focusY) > .001) {
+      look.x += focusX * followEase;
+      look.z += focusZ * followEase;
+      look.y += focusY * followEase;
+      needsRender = true;
+    }
+    if (camera.right !== halfWidth || camera.top !== halfHeight) {
+      camera.left = -halfWidth;
+      camera.right = halfWidth;
+      camera.top = halfHeight;
+      camera.bottom = -halfHeight;
+      camera.updateProjectionMatrix();
+    }
+    const visibleRadius = Math.min(51, Math.hypot(halfWidth, halfHeight / Math.sin(pitch)) + lead + 2.5);
+    if (World.streamAround(state.x, state.z, visibleRadius)) {
+      sun.shadow.needsUpdate = true;
+      needsRender = true;
+    }
+    camera.position.copy(look).addScaledVector(offset, Math.cos(pitch) * distance);
+    camera.position.y += Math.sin(pitch) * distance;
     camera.lookAt(look);
     camera.updateMatrixWorld();
-    $("compass-rose").style.transform = `rotate(${-state.yaw}rad)`;
     updatePrompt();
     if (dirty && time > saveAt) {
       save();
@@ -385,7 +620,7 @@
   }
 
   World.streamAround(state.x, state.z);
-  World.interiors(null);
+  World.interiors(World.insideHouse(state.x, state.z));
   World.consequences(state);
   note("arrival", Story.opening, true);
   $("unread").hidden = !state.unread;

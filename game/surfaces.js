@@ -1,0 +1,58 @@
+"use strict";
+
+const Surfaces = (() => {
+  const size = 128;
+  const textures = new Map();
+
+  function texture(kind) {
+    if (textures.has(kind)) return textures.get(kind);
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = size;
+    const ctx = canvas.getContext("2d");
+    let seed = 30203;
+    const random = () => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return seed / 4294967296;
+    };
+    function paint(shade, x, y, w, h) {
+      ctx.fillStyle = `rgb(${shade} ${shade} ${shade})`;
+      ctx.fillRect(x, y, w, h);
+    }
+
+    paint(kind === "grass" ? 231 : 208, 0, 0, size, size);
+    if (kind === "brick" || kind === "slate") {
+      const rowHeight = kind === "brick" ? 11 : 16;
+      const columnWidth = kind === "brick" ? 24 : 20;
+      for (let y = 0; y < size; y += rowHeight) {
+        const shift = Math.floor(y / rowHeight) % 2 * columnWidth / 2;
+        for (let x = -shift; x < size; x += columnWidth) {
+          const value = 183 + Math.floor(random() * 64);
+          paint(value, x + 1, y + 1, columnWidth - 2, rowHeight - 2);
+          paint(Math.min(254, value + 15), x + 1, y + 1, columnWidth - 2, 1);
+          paint(value - 25, x + 1, y + rowHeight - 2, columnWidth - 2, 2);
+        }
+      }
+    } else if (kind === "wood") {
+      for (let x = 0; x < size; x += 2) {
+        paint(181 + Math.floor(random() * 70), x, 0, 1, size);
+        paint(148 + Math.floor(random() * 58), x, random() * size, 1, 4 + random() * 19);
+      }
+    }
+    const flecks = kind === "road" || kind === "grass" ? 1950 : 500;
+    for (let i = 0; i < flecks; i++) {
+      const value = random() < .5 ? 221 + Math.floor(random() * 31) : 150 + Math.floor(random() * 65);
+      paint(value, Math.floor(random() * size), Math.floor(random() * size), 1 + Math.floor(random() * 2), 1);
+    }
+
+    const map = new THREE.CanvasTexture(canvas);
+    map.colorSpace = THREE.SRGBColorSpace;
+    map.wrapS = map.wrapT = THREE.RepeatWrapping;
+    map.magFilter = THREE.NearestFilter;
+    map.minFilter = THREE.NearestMipmapLinearFilter;
+    map.anisotropy = 4;
+    textures.set(kind, map);
+    return map;
+  }
+
+  return { texture };
+})();

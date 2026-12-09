@@ -18,7 +18,8 @@ button:focus-visible { outline: 2px solid #aa7436; outline-offset: 3px; }
 .brand { display: flex; align-items: center; gap: 12px; font: 27px Georgia, serif; white-space: nowrap; }
 .brand-mark { width: 35px; height: 35px; }
 .edition { display: flex; gap: 10px; align-items: center; color: var(--muted); font-size: 11px; font-weight: 650; letter-spacing: .12em; text-transform: uppercase; }
-.journal-button { margin-left: auto; display: flex; align-items: center; gap: 9px; border: 1px solid #bdc3a9; border-radius: 4px; background: #e7e9d8; padding: 8px 11px; font-size: 13px; font-weight: 650; }
+.field-buttons { margin-left: auto; display: flex; gap: 7px; }
+.journal-button { display: flex; align-items: center; gap: 9px; border: 1px solid #bdc3a9; border-radius: 4px; background: #e7e9d8; padding: 8px 11px; font-size: 13px; font-weight: 650; }
 .journal-button svg { width: 19px; height: 19px; }
 .journal-button:hover { background: #dce1cb; }
 .unread { width: 7px; height: 7px; border-radius: 50%; background: #ae7640; }
@@ -26,20 +27,25 @@ kbd { font: 11px system-ui, sans-serif; min-width: 20px; min-height: 20px; displ
 #stage { position: relative; isolation: isolate; overflow: hidden; background: #a4ba86; }
 #view, #view canvas, .vignette { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 #view canvas { touch-action: none; image-rendering: pixelated; }
-.vignette { pointer-events: none; background: linear-gradient(0deg,#172e24b8,transparent 31%), radial-gradient(ellipse at 50% 40%,transparent 55%,#1e322529); }
-.location { position: absolute; left: clamp(19px, 4vw, 58px); bottom: clamp(23px, 5vh, 58px); color: #fff8e4; pointer-events: none; text-shadow: 0 2px 14px #25312c8f; }
-.location-region, .eyebrow { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .21em; }
-#location-name { font: clamp(29px, 4.5vw, 64px)/1.07 Georgia, serif; margin-top: 6px; }
-.compass { position: absolute; top: 13px; right: clamp(12px, 2.8vw, 37px); width: 63px; height: 63px; color: #fcf5dd; border-radius: 50%; background: #2d493a9e; pointer-events: none; box-shadow: 0 2px 12px #2031252a; }
-.compass text { font: 9px system-ui, sans-serif; }
+.vignette { pointer-events: none; background: radial-gradient(ellipse at 50% 45%, transparent 58%, #131b1738); }
+#threshold { position: absolute; inset: 0; pointer-events: none; background: #232621; opacity: 0; }
+.location { position: absolute; left: clamp(14px, 2.8vw, 36px); bottom: 20px; color: #eee8d7; opacity: 0; pointer-events: none; font: clamp(17px, 1.8vw, 24px) Georgia, serif; background: #232b25df; border-left: 2px solid #ad9a6f; padding: 7px 12px; }
+.eyebrow { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .21em; }
 #interaction { position: absolute; transform: translate(-50%, -100%); z-index: 2; }
-#interact-button { display: flex; align-items: center; gap: 8px; background: #fff5dc; border: 1px solid #ad8c52; border-radius: 4px; box-shadow: 0 4px 16px #2b372d65; padding: 6px 10px; white-space: nowrap; font-size: 13px; }
+#interact-button { min-width: 24px; min-height: 24px; padding: 2px 6px; background: #eee6d4; color: #2e352a; border: 1px solid #99866c; border-radius: 2px; box-shadow: 0 2px 6px #15201855; font-size: 12px; }
 .toast { position: absolute; right: clamp(15px, 3vw, 42px); bottom: 24px; color: #f9f0d7; background: #263e33eb; border: 1px solid #e6dcb16b; padding: 10px 15px; border-radius: 4px; font-size: 13px; pointer-events: none; }
 .controls { gap: clamp(10px, 3.2vw, 40px); border-top: 1px solid var(--rule); color: var(--muted); font-size: 12px; white-space: nowrap; }
 .controls kbd:last-of-type { margin-right: 5px; }
 .controls-end { margin-left: auto; }
 dialog { border: 1px solid #bdb392; color: var(--ink); background: var(--paper); box-shadow: 0 15px 70px #202f2b66; border-radius: 6px; width: min(460px, calc(100vw - 28px)); padding: clamp(18px, 4vw, 29px); }
 dialog::backdrop { background: #172f286b; }
+.map { width: min(666px, calc(100vw - 28px)); padding: clamp(9px, 2vw, 19px); }
+.map h1 { font-size: clamp(21px, 4vw, 29px); margin: 0 0 7px; }
+#map-canvas { display: block; width: auto; max-width: 100%; max-height: 72dvh; height: auto; margin: auto; border: 1px solid #aa9576; }
+.map-legend { display: flex; gap: 12px; flex-wrap: wrap; margin: 9px 0 0; font-size: 11px; }
+.map-legend span::before { content: ""; display: inline-block; vertical-align: middle; width: 10px; height: 10px; margin-right: 4px; background: #e2d2b2; border: 1px solid #ad9b7c; }
+.map-legend span:nth-child(2)::before { background: #b6b495; }
+.map-legend span:nth-child(3)::before { background: #777f64; }
 .journal { margin: 79px clamp(14px, 3vw, 42px) auto auto; max-height: calc(100dvh - 100px); }
 .panel-top { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .eyebrow { color: #6b6949; }
@@ -69,6 +75,8 @@ h1 { font: 34px Georgia, serif; margin: 10px 0 15px; }
   .edition { font-size: 9px; letter-spacing: .03em; gap: 4px; }
   .journal-button kbd, .controls-end { display: none; }
   .journal-button { padding: 6px; }
+  .edition { display: none; }
+  .zoom-guide { display: none; }
   .controls { font-size: 10px; justify-content: space-between; }
   .controls kbd { min-width: 13px; min-height: 15px; font-size: 9px; padding-inline: 1px; }
 }
@@ -82,4 +90,20 @@ h1 { font: 34px Georgia, serif; margin: 10px 0 15px; }
   .location { bottom: 110px; }
   .toast { bottom: 105px; }
   .controls > span:not(.controls-end) { display: none; }
+}
+
+.developer { width: min(525px, calc(100vw - 28px)); }
+.developer h1 { font-size: 24px; }
+.developer h2 { font-size: 13px; margin: 15px 0 7px; }
+.developer p { font-size: 13px; color: var(--muted); }
+.dev-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.dev-actions button { padding: 6px 9px; border: 1px solid #bdb392; border-radius: 2px; background: #e8e3d3; font-size: 13px; }
+.dev-actions button:hover { background: #dcdac9; }
+#dev-status { color: #825932; }
+
+@media (prefers-reduced-motion: no-preference) {
+  dialog[open] { animation: dialog-in 150ms ease-out; }
+  @keyframes dialog-in {
+    from { opacity: 0; transform: translateY(5px); }
+  }
 }
