@@ -15,9 +15,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: windows-latest
-            platform: win32
-            architectures: x64,arm64
           - os: macos-latest
             platform: darwin
             architectures: x64,arm64
@@ -27,8 +24,27 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+      - run: npm run package -- --platform=${{ matrix.platform }} --arch=${{ matrix.architectures }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OnMyWay-${{ matrix.platform }}
+          path: dist/
+          if-no-files-found: error
+
+
+  windows:
+    name: Windows build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
       - name: Smoke test the Windows source ZIP
-        if: runner.os == 'Windows'
         shell: pwsh
         run: |
           $archive = Join-Path $env:RUNNER_TEMP 'on-my-way-source.zip'
@@ -64,9 +80,19 @@ jobs:
       - run: npm ci
         env:
           ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
-      - run: npm run package -- --platform=${{ matrix.platform }} --arch=${{ matrix.architectures }}
+      - run: npm run package -- --platform=win32 --arch=x64,arm64
       - uses: actions/upload-artifact@v4
         with:
-          name: OnMyWay-${{ matrix.platform }}
+          name: OnMyWay-win32
           path: dist/
           if-no-files-found: error
+
+  publish-windows:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: windows
+    permissions:
+      actions: read
+      contents: write
+    uses: ./.github/workflows/windows-release.yml
+    with:
+      build_run: "${{ github.run_id }}"

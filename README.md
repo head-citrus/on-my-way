@@ -13,7 +13,9 @@
 
 При первом запуске эти файлы скачивают и проверяют Electron. После этого настольная игра открывается без сети и без установки Node.js. Для быстрой проверки прототипа можно сразу открыть `index.html` в браузере с WebGL 2.
 
-Готовые сборки без загрузки Electron при запуске доступны в разделе [Actions → Desktop builds](https://github.com/head-citrus/on-my-way/actions/workflows/desktop.yml) после успешной сборки. Откройте последний успешный запуск и скачайте архив для своей системы. Для Windows скачайте `OnMyWay-win32`, распакуйте папку под свой процессор (`x64` или `arm64`) и откройте `OnMyWay.exe` прямо в этой папке. В ней находятся ресурсы и библиотеки приложения. Сборка для macOS не подписана и не нотарифицирована.
+Готовая сборка Windows доступна по прямой ссылке. Выберите [x64 для Intel и AMD](https://github.com/head-citrus/on-my-way/releases/latest/download/OnMyWay-Windows-x64.zip) или [ARM64 для Windows на ARM](https://github.com/head-citrus/on-my-way/releases/latest/download/OnMyWay-Windows-arm64.zip). Распакуйте весь архив и запустите `OnMyWay.exe`. Эти ссылки ведут на последний опубликованный выпуск и работают без входа в GitHub.
+
+Сборки для остальных систем доступны в разделе [Actions → Desktop builds](https://github.com/head-citrus/on-my-way/actions/workflows/desktop.yml). Сборка для macOS не подписана и не нотарифицирована.
 
 ## Управление
 

@@ -1,0 +1,83 @@
+name: Publish Windows playtest
+
+on:
+  workflow_call:
+    inputs:
+      build_run:
+        type: string
+        required: true
+  workflow_dispatch:
+    inputs:
+      build_run:
+        description: Run ID of a successful Windows build on main
+        required: true
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    concurrency:
+      group: windows-playtest-publication
+      cancel-in-progress: false
+    steps:
+      - name: Verify the build revision
+        id: revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          BUILD_RUN: ${{ inputs.build_run }}
+        run: |
+          [[ "$BUILD_RUN" =~ ^[0-9]+$ ]]
+          run=$(gh run view "$BUILD_RUN" --json workflowName,headBranch,headSha,jobs)
+          sha=$(jq -er '
+            select(.workflowName == "Desktop builds" and .headBranch == "main")
+            | select(any(.jobs[]; (.name == "Windows build" or (.name | startswith("package (windows-"))) and .conclusion == "success"))
+            | .headSha' <<< "$run")
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@v4
+        with:
+          name: OnMyWay-win32
+          path: build
+          run-id: ${{ inputs.build_run }}
+          github-token: ${{ github.token }}
+      - name: Publish both Windows ZIPs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SHA: ${{ steps.revision.outputs.sha }}
+        run: |
+          tag="windows-$(cut -c1-12 <<< "$SHA")"
+          if release=$(gh release view "$tag" --json isDraft,assets); then
+            if jq -e '.isDraft == false and ([.assets[].name] | contains(["OnMyWay-Windows-x64.zip", "OnMyWay-Windows-arm64.zip"]))' <<< "$release"; then
+              echo "$tag is already published."
+              exit 0
+            fi
+            jq -e '.isDraft' <<< "$release" >/dev/null
+          else
+            cat > notes.md <<'NOTES'
+          Портативная тестовая сборка «В дороге» для Windows.
+
+          Скачайте x64 для компьютера с Intel или AMD либо arm64 для Windows на ARM. Распакуйте весь архив и запустите OnMyWay.exe в распакованной папке.
+          NOTES
+            gh release create "$tag" --draft --target "$SHA" \
+              --title "В дороге · Windows · $tag" --notes-file notes.md
+          fi
+
+          for arch in x64 arm64; do
+            folder="OnMyWay-win32-$arch"
+            test -f "build/$folder/OnMyWay.exe"
+            test -f "build/$folder/resources/app.asar"
+            (cd build && zip -qr "../OnMyWay-Windows-$arch.zip" "$folder")
+            unzip -tq "OnMyWay-Windows-$arch.zip"
+          done
+          gh release upload "$tag" OnMyWay-Windows-x64.zip OnMyWay-Windows-arm64.zip --clobber
+
+          latest=true
+          if current=$(gh release view --json tagName --jq .tagName 2>/dev/null); then
+            order=$(gh api "repos/$GH_REPO/compare/$current...$SHA" --jq .status)
+            if [[ "$order" != ahead && "$order" != identical ]]; then latest=false; fi
+          fi
+          gh release edit "$tag" --draft=false --latest="$latest"
