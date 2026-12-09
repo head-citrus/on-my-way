@@ -66,23 +66,34 @@ const Soundscape = (() => {
     water.setTargetAtTime(.16 / (1 + riverDistance * .27), t, .23);
   }
 
-  function footstep(wood) {
-    if (!noise || audio.state !== "running" || muted) return;
-    const t = audio.currentTime;
-    const source = audio.createBufferSource();
-    source.buffer = noise;
-    const tone = filter("bandpass", wood ? 235 : 810);
-    tone.Q.value = wood ? 1.15 : .63;
-    const envelope = audio.createGain();
-    envelope.gain.setValueAtTime(.001, t);
-    envelope.gain.exponentialRampToValueAtTime(wood ? .17 : .12, t + .017);
-    envelope.gain.exponentialRampToValueAtTime(.001, t + .17);
-    source.connect(tone).connect(envelope).connect(master);
-    source.start(t, Math.random() * 5, .19);
+  const surfaces = { grass: 3, wood: 3, gravel: 2, stone: 1, mud: 1 };
+  const volumes = { grass: .28, wood: .34, gravel: .32, stone: .29, mud: .3 };
+  const samples = new Map();
+  const last = new Map();
+
+  function footstep(surface) {
+    if (muted || !surfaces[surface]) return;
+    if (!samples.has(surface)) {
+      samples.set(surface, Array.from({ length: surfaces[surface] }, (_, i) => {
+        const sample = new Audio(`game/assets/steps/${surface}-${i + 1}.ogg`);
+        sample.preload = "auto";
+        return sample;
+      }));
+    }
+    const clips = samples.get(surface);
+    const previous = last.get(surface) ?? -1;
+    const index = (previous + 1 + Math.floor(Math.random() * Math.max(1, clips.length - 1))) % clips.length;
+    const clip = clips[index];
+    last.set(surface, index);
+    clip.currentTime = 0;
+    clip.volume = volumes[surface] * (.89 + Math.random() * .2);
+    clip.playbackRate = .94 + Math.random() * .13;
+    clip.play().catch(() => {});
   }
 
   function toggle() {
     muted = !muted;
+    for (const clips of samples.values()) for (const clip of clips) clip.muted = muted;
     if (master) master.gain.setTargetAtTime(muted ? 0 : .58, audio.currentTime, .07);
   }
 

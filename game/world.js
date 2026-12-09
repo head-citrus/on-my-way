@@ -21,21 +21,52 @@ const World = (() => {
   const chunkSize = 20;
 
   let chunkRange = "";
+  const bounds = { minX: -70, maxX: 70, minZ: -88, maxZ: 52 };
+  const districts = [
+    { id: "elderbrook", name: "Элдербрук", x: -9, z: 0, radius: 26 },
+    { id: "moor", name: "Бринтонские торфяники", x: -22, z: -55, radius: 23 },
+    { id: "mill", name: "Кроуфордские поля", x: 43, z: 20, radius: 25 }
+  ];
+  const zones = [];
+  const landmarks = [];
+  const roadSamples = new Map();
+  let activeInterior;
+  let millSails;
   const flow = { value: 0 };
   const waterMaterial = new MeshStandardMaterial({
-    vertexColors: true, roughness: .62, metalness: .10, side: THREE.DoubleSide
+    vertexColors: true, roughness: .36, metalness: .03, side: THREE.DoubleSide
   });
   waterMaterial.onBeforeCompile = shader => {
     shader.uniforms.flow = flow;
     shader.vertexShader = "varying vec2 riverPosition;\n" + shader.vertexShader.replace(
       "#include <begin_vertex>", "#include <begin_vertex>\nriverPosition = position.xz;");
-    shader.fragmentShader = "varying vec2 riverPosition;\nuniform float flow;\n"
-      + shader.fragmentShader.replace("#include <color_fragment>", `
-        #include <color_fragment>
-        vec2 p = riverPosition - vec2(0.0, flow * 0.43);
-        float ripples = sin(p.x * 17.0 + p.y * 1.8) * sin(p.y * 4.2 + sin(p.x * 4.1));
-        diffuseColor.rgb += smoothstep(0.65, 0.94, ripples) * 0.06;
-      `);
+    shader.fragmentShader = `
+      varying vec2 riverPosition;
+      uniform float flow;
+      float currentHash(vec2 q) { return fract(sin(dot(q, vec2(321.7, 67.1))) * 17263.31); }
+      float currentNoise(vec2 q) {
+        vec2 i = floor(q), f = fract(q);
+        f = f*f*(3.0-2.0*f);
+        return mix(mix(currentHash(i),currentHash(i+vec2(1,0)),f.x),
+          mix(currentHash(i+vec2(0,1)),currentHash(i+vec2(1,1)),f.x),f.y);
+      }
+    ` + shader.fragmentShader.replace("#include <color_fragment>", `
+      #include <color_fragment>
+      vec2 p = riverPosition;
+      float center = 7.3 + sin(p.y * 0.135) * 2.15 + sin(p.y * 0.055) * 1.1;
+      float edge = smoothstep(2.18, 3.64, abs(p.x - center));
+      float channel = p.x - center;
+      vec2 drift = vec2(channel * 1.24, p.y * 0.61 - flow * 0.56);
+      float silk = currentNoise(drift + vec2(currentNoise(drift * 0.55) * 0.85,0.0));
+      float crossRipples = currentNoise(vec2(p.x * 0.9 + flow * 0.18, p.y * 2.8 - flow * 0.31));
+      float ribbon = smoothstep(0.61, 0.96, silk * 0.74 + crossRipples * 0.26);
+      float wash = currentNoise(vec2(p.x * 3.5, p.y * 4.2 - flow * .19));
+      float fine = currentNoise(vec2(channel * 1.8 + silk, p.y * 8.3 - flow * 0.86));
+      diffuseColor.rgb *= mix(0.86, 1.14, silk);
+      diffuseColor.rgb += (ribbon * 0.066 + smoothstep(.76, .96, fine) * 0.038
+        + edge * smoothstep(.57,.84,wash) * 0.036)
+        * vec3(0.84, 0.97, 1.0);
+    `);
   };
   const cargo = new Group();
   const cargoCover = new Group();
@@ -141,11 +172,13 @@ const World = (() => {
   }
 
   const river = z => 7.3 + Math.sin(z * .135) * 2.15 + Math.sin(z * .055) * 1.1;
-  const bridgeZ = -2.7;
-  const bridgeLeft = 1.5;
-  const bridgeRight = 11.6;
-  const bridgeDistance = x => Math.min(x - bridgeLeft, bridgeRight - x);
-  const bridgeHeight = x => Math.min(1.05, Math.max(0, bridgeDistance(x) * .69));
+  const bridges = [
+    { id: "bridge", name: "Мост через Уинн", x1: 1.5, x2: 11.6, z: -2.7, width: 1.26 },
+    { id: "northBridge", name: "Северная переправа", x1: river(-43) - 5.2, x2: river(-43) + 5.2, z: -43, width: 1.34 }
+  ];
+  const bridgeDistance = (span, x) => Math.min(x - span.x1, span.x2 - x);
+  const crossing = (x, z) => bridges.find(span => Math.abs(z - span.z) < span.width && bridgeDistance(span, x) >= 0);
+  const district = (x, z) => districts.find(place => Math.hypot(x - place.x, z - place.z) < place.radius);
   const bank = (x, z) => Math.abs(x - river(z));
   const hill = (x, z, cx, cz, spread, height) =>
     height * Math.exp(-((x - cx) ** 2 + (z - cz) ** 2) / spread);
@@ -153,16 +186,20 @@ const World = (() => {
   function ground(x, z) {
     const edge = THREE.MathUtils.smoothstep(bank(x, z), 2.1, 4.5);
     const relief = hill(x, z, 22, -9, 62, 3.65) + hill(x, z, -24, -23, 105, 3)
-      + hill(x, z, 22, 18, 188, 1.8) + hill(x, z, -25, 16, 110, 1.45);
+      + hill(x, z, 22, 18, 188, 1.8) + hill(x, z, -25, 16, 110, 1.45)
+      + hill(x, z, -41, -48, 430, 6.7) + hill(x, z, -48, -74, 320, 8.5)
+      + hill(x, z, 47, 24, 470, 5.5) + hill(x, z, 44, -37, 570, 6.1)
+      + hill(x, z, 56, -67, 490, 10.1) + hill(x, z, -50, 37, 450, 4.8);
     return (edge - 1) * 1.4 + (relief + .14 * Math.sin(x * .5) * Math.sin(z * .38)) * edge;
   }
 
-  const bridgeside = (x, z) => bridgeDistance(x) >= 0 && Math.abs(z - bridgeZ) < 1.26;
+  const bridgeside = (x, z) => Boolean(crossing(x, z));
   const dockZ = 6.5;
   const dockside = (x, z) => x >= 1.05 && x <= 6.35 && Math.abs(z - dockZ) < .57;
 
   function height(x, z) {
-    if (bridgeside(x, z)) return Math.max(ground(x, z), .12 + bridgeHeight(x));
+    const span = crossing(x, z);
+    if (span) return Math.max(ground(x, z), .12 + Math.min(1.05, bridgeDistance(span, x) * .69));
     if (dockside(x, z)) return Math.max(ground(x, z), .09);
     return ground(x, z);
   }
@@ -185,7 +222,7 @@ const World = (() => {
   }
 
   function walkable(x, z, radius = .22) {
-    if (Math.abs(x) > 31 || Math.abs(z) > 32) return false;
+    if (x < bounds.minX || x > bounds.maxX || z < bounds.minZ || z > bounds.maxZ) return false;
     if (bank(x, z) < 3.85 && !bridgeside(x, z) && !dockside(x, z)) return false;
     for (const h of houses) {
       const [localX, pz] = houseLocal(h, x, z);
@@ -200,6 +237,29 @@ const World = (() => {
       && (chunks.get(chunkKey(x, z))?.obstacles.every(clear) ?? true);
   }
 
+  function roadKey(x, z) {
+    return Math.floor(x / 4) + ":" + Math.floor(z / 4);
+  }
+
+  function roadAt(x, z) {
+    for (let dz = -4; dz <= 4; dz += 4) {
+      for (let dx = -4; dx <= 4; dx += 4) {
+        const samples = roadSamples.get(roadKey(x + dx, z + dz));
+        if (samples?.some(p => (p.x - x) ** 2 + (p.z - z) ** 2 < p.width ** 2)) return true;
+      }
+    }
+    return false;
+  }
+
+  function stepSurface(x, z) {
+    if (insideHouse(x, z) || dockside(x, z)) return "wood";
+    const span = crossing(x, z);
+    if (span) return span.id === "northBridge" ? "stone" : "wood";
+    if (roadAt(x, z)) return "gravel";
+    if (bank(x, z) < 4.65 || (district(x, z)?.id === "moor" && Math.sin(x * .37 - z * .61) < -.43)) return "mud";
+    return "grass";
+  }
+
   function ribbon(points, width, offset, color) {
     const line = new THREE.CatmullRomCurve3(points.map(([x, z]) => new Vector3(x, 0, z)));
     const positions = [];
@@ -207,10 +267,13 @@ const World = (() => {
     const uv = [];
     const indices = [];
     const center = new Color(color);
-    const segments = 130;
+    const segments = Math.max(28, Math.ceil(line.getLength() * 2.7));
     for (let i = 0; i <= segments; i++) {
       const p = line.getPoint(i / segments);
       const t = line.getTangent(i / segments);
+      const key = roadKey(p.x, p.z);
+      if (!roadSamples.has(key)) roadSamples.set(key, []);
+      roadSamples.get(key).push({ x: p.x, z: p.z, width: width * .94 });
       for (const side of [-1, 0, 1]) {
         const amount = (width + Math.sin(i * .6) * .11) * side;
         const x = p.x + t.z * amount;
@@ -250,6 +313,8 @@ const World = (() => {
     const moss = new Color("#78815a");
     const meadow = new Color("#a8a679");
     const mud = new Color("#877963");
+    const peatColor = new Color("#766756");
+    const fieldColor = new Color("#a79268");
     for (let i = 0; i < p.count; i++) {
       const x = p.getX(i);
       const z = p.getZ(i);
@@ -257,6 +322,10 @@ const World = (() => {
       geometry.attributes.uv.setXY(i, x / 3.2, z / 3.2);
       const shade = moss.clone().lerp(meadow, .45 + .22 * Math.sin(x * .28 + z * .085)
         + .14 * Math.cos(z * .49) + .09 * Math.sin(x * 16.3 + z * 23.8));
+      const peat = THREE.MathUtils.smoothstep(-z, 28, 63) * THREE.MathUtils.smoothstep(-x, -2, 32);
+      shade.lerp(peatColor, peat * (.56 + .3 * Math.sin(x * .16 - z * .51)));
+      const fields = THREE.MathUtils.smoothstep(x, 30, 59) * THREE.MathUtils.smoothstep(z, 8, 24);
+      shade.lerp(fieldColor, fields * (.5 + .21 * Math.sin(x * 2.8 - z * .82)));
       if (bank(x, z) < 4.7) shade.lerp(mud, .8 * (1 - THREE.MathUtils.smoothstep(bank(x, z), 3.3, 4.7)));
       colors.push(shade.r, shade.g, shade.b);
     }
@@ -273,7 +342,12 @@ const World = (() => {
     [[[-16, 4.55], [-14.1, 4.1], [-11.2, 4.85], [-8, 5.3]], .72, .075, "#c7a77b"],
     [[[-8, .2], [-10, -5], [-8, -8.3], [-5, -7.8], [-2, -11.4], [-4, -18], [-8, -29]], .98, .075, "#c5ae80"],
     [[[10.7, -2.7], [14, -2.5], [17.5, .4], [21, -.3], [25.1, -3.2], [25.3, -9], [22.8, -11.8]], .95, .075, "#c4a977"],
-    [[[14.5, -2.3], [16.5, 3.6], [17.2, 10.4], [18, 19], [21, 28]], .72, .075, "#c7ae7d"],
+    [[[14.5, -2.3], [16.5, 3.6], [17.2, 10.4], [18, 19], [26, 22], [36, 20], [42, 16], [55, 17], [66, 22]], 1.06, .075, "#bba17b"],
+    [[[-8, -29], [-10,-37], [-13,-44], [-20,-47], [-24,-51], [-22,-61], [-36,-72], [-48,-84]], 1.06, .078, "#a99978"],
+    [[[-13,-44], [-6,-44], [1,-43], [bridges[1].x1,-43]], 1.06, .078, "#ae9e84"],
+    [[[bridges[1].x2,-43], [18,-43], [27,-42], [38,-37], [51,-44], [66,-55]], 1.1, .075, "#b7a481"],
+    [[[42,16], [36,7], [32,-4], [35,-15], [38,-37]], .83, .076, "#b6a183"],
+    [[[-26,-47], [-35,-42], [-43,-31], [-53,-22], [-65,-5]], .74, .079, "#9d9277"],
   ];
   const groundMaterial = new MeshStandardMaterial({ vertexColors: true, map: Surfaces.texture("grass") });
   const roadMaterial = new MeshStandardMaterial({
@@ -289,8 +363,8 @@ const World = (() => {
     const positions = [];
     const indices = [];
     const colors = [];
-    const deep = new Color("#477376");
-    const shallow = new Color("#829286");
+    const deep = new Color("#41656a");
+    const shallow = new Color("#879786");
     for (let i = 0; i <= 32; i++) {
       const z = z0 + i * chunkSize / 32;
       for (let j = 0; j <= 6; j++) {
@@ -313,26 +387,31 @@ const World = (() => {
     parent.add(stream);
   }
 
-  function bridge() {
-    for (let x = bridgeLeft; x <= bridgeRight; x += .24) {
-      const y = height(x, bridgeZ);
-      box(outdoors, x, y - .06, bridgeZ, .227, .13, 2.66, random() > .35 ? "#9a7958" : "#ae8a65", "wood");
+  function bridge(span) {
+    const { x1, x2, z, width } = span;
+    const stone = span.id === "northBridge";
+    const stride = stone ? .34 : .24;
+    for (let x = x1; x <= x2; x += stride) {
+      const y = height(x, z);
+      const tone = stone ? (random() > .5 ? "#96907c" : "#b0a38b")
+        : (random() > .35 ? "#9a7958" : "#ae8a65");
+      box(outdoors, x, y - .06, z, stride - .01, .13, width * 2 + .14, tone, stone ? "brick" : "wood");
     }
     for (const side of [-1, 1]) {
-      const z = bridgeZ + side * 1.31;
+      const railZ = z + side * (width + .06);
       for (let i = 0; i <= 10; i++) {
-        const x = bridgeLeft + i * (bridgeRight - bridgeLeft) / 10;
-        box(outdoors, x, height(x, bridgeZ) + .29, z, .14, .74, .14, "#6d5139");
+        const x = x1 + i * (x2 - x1) / 10;
+        box(outdoors, x, height(x, z) + .29, railZ, .16, .74, .16, stone ? "#837b68" : "#6d5139");
         if (i < 10) {
-          const next = x + (bridgeRight - bridgeLeft) / 10;
-          const dy = height(next, bridgeZ) - height(x, bridgeZ);
-          for (const lift of [.22, .58]) {
-            const rail = box(outdoors, (x + next) / 2, height(x, bridgeZ) + dy / 2 + lift, z,
-              Math.hypot(next - x, dy), .10, .10, "#826244");
+          const next = x1 + (i + 1) * (x2 - x1) / 10;
+          const dy = height(next, z) - height(x, z);
+          for (const lift of (stone ? [.35] : [.22, .58])) {
+            const rail = box(outdoors, (x + next) / 2, height(x, z) + dy / 2 + lift, railZ,
+              Math.hypot(next - x, dy), stone ? .42 : .10, stone ? .22 : .10, stone ? "#908875" : "#826244");
             rail.rotation.z = Math.atan2(dy, next - x);
           }
         }
-        if (i === 3 || i === 7) box(outdoors, x, -.02, z - side * .17, .27, 2.2, .28, "#71553e");
+        if (i === 3 || i === 7) box(outdoors, x, -.02, railZ - side * .17, stone ? .51 : .27, 2.2, .28, "#715e4c");
       }
     }
   }
@@ -596,11 +675,17 @@ const World = (() => {
     targets.push({ id: "hill", label: "Осмотреть каменный знак", x: cairnX, y: ground(cairnX, cairnZ) + .65, z: cairnZ });
     const watchX = 21.67;
     const watchZ = -13.1;
-    watch.position.set(watchX, ground(watchX, watchZ) + .04, watchZ);
+    const watchGround = ground(watchX, watchZ);
+    scatter(stoneShape, "#777363", watchX, watchGround + .06, watchZ, .49, .19, .40, .25);
+    watch.position.set(watchX, watchGround + .235, watchZ);
     const casing = new Mesh(new THREE.CylinderGeometry(.13, .13, .045, 12), material("#ad8141"));
     const face = new Mesh(new THREE.CylinderGeometry(.105, .105, .046, 12), material("#efdbab"));
     face.position.y = .008;
     watch.add(casing, face);
+    box(watch, -.006, .033, 0, .011, .005, .102, "#796039").rotation.y = .65;
+    for (let i = 0; i < 7; i++) {
+      box(watch, Math.sin(i * .49) * .10, -.024, -.17 - i * .027, .031, .016, .025, "#9d7330");
+    }
     box(watch, 0, .016, -.14, .061, .044, .079, "#9d7330");
     outdoors.add(watch);
     targets.push({ id: "watch", label: "Осмотреть часы", x: watchX, y: watch.position.y + .22, z: watchZ });
@@ -623,7 +708,7 @@ const World = (() => {
       const x = x0 + random() * chunkSize;
       const z = z0 + random() * chunkSize;
       if (bank(x, z) < 3.4 || insideHouse(x, z)) continue;
-      if ((Math.abs(x + 8) < 1.7 && z > 1) || (Math.abs(z + 2.7) < 1.55 && x > -7 && x < 16)) continue;
+      if (roadAt(x, z) || obstacles.some(o => Math.hypot(x - o.x, z - o.z) < o.radius + .45)) continue;
       const y = ground(x, z);
       if (i % 19 === 0) {
         const size = .05 + random() * .20;
@@ -637,7 +722,8 @@ const World = (() => {
           scatter(bloom, i % 3 ? "#ebddb1" : "#c7834d", x, y + size * .91, z, .065, .035, .066, 0, details);
         }
       }
-      if (i % 21 === 0 && bank(x, z) > 5 && (Math.abs(x) > 28 || Math.abs(z) > 21)) {
+      const zone = district(x, z)?.id;
+      if (i % 21 === 0 && bank(x, z) > 5 && !zone && (Math.abs(x) > 28 || Math.abs(z) > 21)) {
         tree(x, z, 1.1 + random() * 1.8, random() > .72, details, collisions);
       }
     }
@@ -645,6 +731,13 @@ const World = (() => {
 
   function streamAround(x, z, visibleRadius = 27) {
     visibleRadius = Math.max(27, visibleRadius);
+    for (const { group, x: sx, z: sz, radius } of zones) {
+      group.visible = Math.hypot(x - sx, z - sz) < visibleRadius + radius;
+    }
+    for (const house of houses) {
+      house.near = Math.hypot(x - house.x, z - house.z) < visibleRadius + 10;
+      house.group.visible = activeInterior ? house === activeInterior : house.near;
+    }
     const left = Math.floor((x - visibleRadius) / chunkSize);
     const right = Math.floor((x + visibleRadius) / chunkSize);
     const top = Math.floor((z - visibleRadius) / chunkSize);
@@ -685,52 +778,171 @@ const World = (() => {
     return true;
   }
 
-  function person(x, z, coat, hat, role, heading, route) {
-    const body = new Group();
+  function person(id, x, z, label, heading, route, parent = outdoors) {
+    const figure = Figures.create(id, material, box);
+    const { body } = figure;
+    body.name = id;
     body.position.set(x, ground(x, z), z);
     body.rotation.y = heading;
-    (role ? outdoors : scene).add(body);
-    box(body, 0, .94, 0, .50, .60, .32, coat);
-    box(body, 0, .68, 0, .51, .25, .35, coat);
-    box(body, 0, 1.36, .03, .32, .36, .32, "#d6a17d");
-    box(body, 0, 1.52, .03, .36, .16, .35, hat);
-    box(body, 0, 1.47, .08, .42, .05, .43, hat);
-    box(body, 0, 1.20, .158, .17, .16, .055, "#be8d5f");
-    box(body, 0, .42, -.055, .39, .07, .27, "#4e493e");
-    const legs = [];
-    for (const side of [-1, 1]) {
-      const leg = new Group();
-      leg.position.set(side * .128, .56, 0);
-      box(leg, 0, -.24, 0, .16, .47, .20, "#504d43");
-      box(leg, 0, -.47, .05, .19, .13, .29, "#514236");
-      body.add(leg);
-      legs.push(leg);
-      box(body, side * .30, .92, .015, .14, .43, .18, coat).rotation.z = side * .14;
-      box(body, side * .32, .70, .02, .108, .12, .13, "#d6a17d");
-    }
-    if (role) {
-      const target = { ...role, x, y: ground(x, z) + 1.62, z, person: true };
+    (label ? parent : scene).add(body);
+    if (label) {
+      const target = { id, label, x, y: ground(x, z) + 1.65, z, person: true };
       targets.push(target);
-      residents.push({ body, legs, target, route, home: [x, z], collision: { x, z, radius: .3 } });
+      residents.push({ ...figure, target, route, home: [x, z], collision: { x, z, radius: .3 } });
     }
-    return { body, legs };
+    return figure;
+  }
+
+  function zoneAt(districtId) {
+    const place = districts.find(site => site.id === districtId);
+    const group = new Group();
+    group.name = districtId;
+    outdoors.add(group);
+    zones.push({ ...place, group });
+    return group;
+  }
+
+  function buildOutlyingDistricts() {
+    const moor = zoneAt("moor");
+    const moorDetails = new Map();
+    const scaleOffice = building(-23.3, -54.6, 6.4, 4.7, "#8e8477", "#625954", "", "Весовая Бринтона", -.28);
+    furniture(scaleOffice, 1.60, -.62, 1.65, .92, "#665146");
+    box(scaleOffice.group, 1.63, 1.015, -.61, .47, .075, .38, "#c8ac84");
+    box(scaleOffice.group, 1.63, 1.056, -.61, .39, .012, .35, "#e1cda8");
+    targets.push({ id: "scaleBook", label: "Прочитать весовую ведомость",
+      ...housePoint(scaleOffice, 1.63, -.61), y: scaleOffice.y + 1.07, house: scaleOffice });
+    person("mara", -19.1, -51.7, "Поговорить с Марой", -.6, [-20.3, -48.9], moor);
+    for (let i = 0; i < 24; i++) {
+      if (i === 6 || i === 7 || i === 15 || i === 20) continue;
+      const x = -32 + i * .56;
+      const z = -49.5 + Math.sin(i * .49) * .48;
+      const y = ground(x, z);
+      const stone = new Mesh(stoneShape, material(i % 3 ? "#726b5d" : "#908471"));
+      stone.position.set(x, y + .24, z);
+      stone.scale.set(.49, .43 + .12 * Math.sin(i * 3.9), .31);
+      stone.rotation.y = i * 1.12;
+      stone.castShadow = true;
+      moor.add(stone);
+      obstacles.push({ x, z, radius: .3 });
+    }
+    const peatX = -29.8;
+    const peatZ = -56.2;
+    const peatY = ground(peatX, peatZ);
+    for (let i = 0; i < 15; i++) {
+      const x = peatX + (i % 5 - 2) * .36;
+      const z = peatZ + (Math.floor(i / 5) - 1) * .40;
+      box(moor, x, peatY + .15 + (i % 3) * .055, z, .32, .24, .38, i % 4 ? "#5d4c3e" : "#6f5848");
+    }
+    targets.push({ id: "peat", label: "Осмотреть сложенный торф", x: peatX, y: peatY + .33, z: peatZ });
+    for (let cut = 0; cut < 4; cut++) {
+      const x = -31.8 - cut * 1.24;
+      const z = -51.9 - cut * 1.96;
+      const y = ground(x, z);
+      const pool = new Mesh(new THREE.CircleGeometry(1, 21), material(cut % 2 ? "#555447" : "#505b56"));
+      pool.rotation.x = -Math.PI * .5;
+      pool.position.set(x, y + .02, z);
+      pool.scale.set(.73 + cut * .09, 1.19, 1);
+      moor.add(pool);
+      for (let i = 0; i < 21; i++) {
+        const angle = i * 2.4;
+        const gx = x + Math.cos(angle) * (.79 + cut * .10 + random() * .28);
+        const gz = z + Math.sin(angle) * (1.14 + random() * .28);
+        const size = .19 + random() * .37;
+        scatter(grass, i % 2 ? "#89825d" : "#746c4e", gx, ground(gx, gz) + size * .29, gz,
+          .043, size, .043, angle, moorDetails);
+      }
+    }
+    const barrowX = -25.8;
+    const barrowZ = -51.1;
+    const barrowY = ground(barrowX, barrowZ);
+    box(moor, barrowX, barrowY + .31, barrowZ, .57, .15, .81, "#71553e", "wood").rotation.x = -.13;
+    for (const side of [-1, 1]) {
+      box(moor, barrowX + .23 * side, barrowY + .26, barrowZ + .18, .06, .07, 1.23, "#644c39", "wood");
+    }
+    const wheel = new Mesh(new THREE.CylinderGeometry(.21, .21, .12, 9), material("#5b4e40"));
+    moor.add(wheel);
+    wheel.rotation.z = Math.PI * .5;
+    wheel.position.set(barrowX, barrowY + .19, barrowZ - .43);
+    obstacles.push({ x: barrowX, z: barrowZ, radius: .38 });
+    flushDecorations(moor, moorDetails);
+
+    const fields = zoneAt("mill");
+    const cropDetails = new Map();
+    const store = building(44.2, 20.5, 6.5, 5.3, "#a0947b", "#6a6255", "", "Кроуфордский амбар", .24);
+    furniture(store, -1.32, -.91, 1.57, .81, "#746052");
+    box(store.group, -1.32, 1.016, -.91, .39, .065, .31, "#8f6554");
+    box(store.group, -1.32, 1.054, -.91, .35, .019, .27, "#d5b999");
+    targets.push({ id: "millReceipt", label: "Прочитать квитанцию",
+      ...housePoint(store, -1.32, -.91), y: store.y + 1.06, house: store });
+    person("elias", 41.5, 15.4, "Поговорить с Элиасом", -.5, [38.4, 17], fields);
+    const millX = 49.8;
+    const millZ = 23.6;
+    const millY = ground(millX, millZ);
+    landmarks.push({ x: millX, z: millZ });
+    const tower = new Mesh(new THREE.CylinderGeometry(1.0, 1.55, 5.4, 10), material("#a49b84", "brick"));
+    tower.position.set(millX, millY + 2.7, millZ);
+    tower.castShadow = true;
+    fields.add(tower);
+    const roof = new Mesh(new THREE.ConeGeometry(1.25, 1.44, 10), material("#504d45", "slate"));
+    roof.position.set(millX, millY + 5.9, millZ);
+    roof.castShadow = true;
+    fields.add(roof);
+    millSails = new Group();
+    millSails.position.set(millX, millY + 4.4, millZ + 1.31);
+    fields.add(millSails);
+    for (let i = 0; i < 4; i++) {
+      const vane = new Group();
+      vane.rotation.z = Math.PI * i / 2;
+      millSails.add(vane);
+      box(vane, 0, 1.52, 0, .13, 3.12, .17, "#655142", "wood");
+      box(vane, -.27, 1.94, -.025, .48, 1.8, .055, "#b0a48a");
+      for (let y = 1.07; y < 2.85; y += .28) box(vane, -.26, y, .025, .51, .039, .05, "#8b785f");
+    }
+    obstacles.push({ x: millX, z: millZ, radius: 1.52 });
+    targets.push({ id: "mill", label: "Осмотреть мельницу", x: 49, y: ground(49, 25.2) + .75, z: 25.2 });
+    for (let i = 0; i < 8; i++) {
+      const x = 35.6 + i * .82;
+      const z = 24.9 + i * .22;
+      const y = ground(x, z);
+      const post = box(fields, x, y + .37, z, .14, .74, .15, "#695a48", "wood");
+      post.rotation.z = i === 3 ? -.38 : i === 6 ? .24 : .035;
+      if (i % 3 !== 2) box(fields, x + .36, y + .40, z + .10, .83, .11, .10, "#897359", "wood");
+    }
+    for (let row = 0; row < 7; row++) {
+      for (let i = 0; i < 20; i++) {
+        if (random() < .18) continue;
+        const x = 33.9 + row * .57 + random() * .32 + i * .12;
+        const z = 26.8 + i * .36 + random() * .31;
+        const height = .14 + random() * .24;
+        scatter(grass, i % 3 ? "#9d8750" : "#bd9e58", x, ground(x, z) + height * .38, z,
+          .072, height, .058, i, cropDetails);
+      }
+    }
+    for (const [x, z] of [[37.4,29.3],[40.6,32.2],[42.2,28.5]]) {
+      const y = ground(x, z);
+      scatter(crownShape, "#a68b51", x, y + .25, z, .55, .50, .47, x, cropDetails);
+      scatter(crownShape, "#b49a5e", x + .06, y + .54, z - .07, .37, .34, .35, z, cropDetails);
+    }
+    flushDecorations(fields, cropDetails);
   }
 
   paths();
-  bridge();
+  bridges.forEach(bridge);
   dressVillage();
-  const player = person(-8, 7.6, "#465e59", "#594c3e", null, Math.PI);
-  person(-10.2, 4.95, "#977056", "#786750", { id: "ada", label: "Поговорить с Адой" }, .6, [-12.4, 4.65]);
-  person(.1, 6.6, "#596d6b", "#6e6653", { id: "tom", label: "Поговорить с Томом" }, -.9, [2.4, 5.5]);
-  person(-16.65, -2.98, "#786856", "#a27f55", { id: "nell", label: "Поговорить с Нелл" }, .29, [-16.75, -4.9]);
+  const player = person("player", -8, 7.6, null, Math.PI);
+  person("ada", -10.2, 4.95, "Поговорить с Адой", .6, [-12.4, 4.65]);
+  person("tom", .1, 6.6, "Поговорить с Томом", -.9, [2.4, 5.5]);
+  person("nell", -16.65, -2.98, "Поговорить с Нелл", .29, [-16.75, -4.9]);
+  buildOutlyingDistricts();
   flushDecorations(outdoors, decorations);
   decorations.clear();
 
   function interiors(active) {
+    activeInterior = active;
     outdoors.visible = !active;
     scene.background = active ? interiorSky : exteriorSky;
     for (const house of houses) {
-      house.group.visible = !active || house === active;
+      house.group.visible = active ? house === active : house.near;
       house.exterior.visible = house !== active;
       house.shell.visible = house === active;
     }
@@ -749,13 +961,17 @@ const World = (() => {
   function animate(clock, dt, state, paused) {
     flow.value = clock;
     let moved = false;
-    residents.forEach(({ body, legs, target, route, home, collision }, i) => {
-      if (paused) return;
+    if (millSails.parent.visible) {
+      millSails.rotation.z = clock * .36;
+      moved = true;
+    }
+    residents.forEach((figure, i) => {
+      const { body, legs, target, route, home, collision } = figure;
+      if (paused || !body.parent.visible) return;
       const settle = () => {
         if (legs[0].rotation.x === 0) return;
         const swing = legs[0].rotation.x * Math.exp(-13 * dt);
-        legs[0].rotation.x = Math.abs(swing) < .003 ? 0 : swing;
-        legs[1].rotation.x = -legs[0].rotation.x;
+        Figures.pose(figure, Math.abs(swing) < .003 ? 0 : swing);
         moved = true;
       };
       if (Math.hypot(body.position.x - state.x, body.position.z - state.z) < 2.3) {
@@ -781,11 +997,10 @@ const World = (() => {
       const y = ground(x, z);
       body.position.set(x, y, z);
       body.rotation.y = Math.atan2(dx, dz);
-      legs[0].rotation.x = Math.sin(clock * 10) * .38;
-      legs[1].rotation.x = -legs[0].rotation.x;
+      Figures.pose(figure, Math.sin(clock * 9) * .36);
       target.x = collision.x = x;
       target.z = collision.z = z;
-      target.y = y + 1.62;
+      target.y = y + 1.65;
       moved = true;
     });
     return moved;
@@ -793,15 +1008,15 @@ const World = (() => {
 
   function captureResidents() {
     const poses = residents.map(({ body, legs }) => [body.position.clone(), body.rotation.y, legs[0].rotation.x]);
-    return () => residents.forEach(({ body, legs, target, collision }, i) => {
+    return () => residents.forEach((figure, i) => {
+      const { body, target, collision } = figure;
       const [position, heading, stride] = poses[i];
       body.position.copy(position);
       body.rotation.y = heading;
-      legs[0].rotation.x = stride;
-      legs[1].rotation.x = -stride;
+      Figures.pose(figure, stride);
       target.x = collision.x = position.x;
       target.z = collision.z = position.z;
-      target.y = position.y + 1.62;
+      target.y = position.y + 1.65;
     });
   }
 
@@ -812,5 +1027,5 @@ const World = (() => {
   }
 
   return { scene, player, targets, height, walkable, insideHouse, interiors, bridgeside, consequences,
-    streamAround, animate, showLetter, captureResidents, setFoliageFocus, ground, river, roads, houses, housePoint, dockside };
+    streamAround, animate, showLetter, captureResidents, setFoliageFocus, ground, river, roads, houses, housePoint, dockside, bounds, districts, district, bridges, crossing, stepSurface, landmarks };
 })();

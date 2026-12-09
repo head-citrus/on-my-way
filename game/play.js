@@ -10,6 +10,9 @@
   const locationName = $("location-name");
   const interactButton = $("interact-button");
   const interaction = $("interaction");
+  const quickInteract = $("quick-interact");
+  const watchDisplay = $("watch-display");
+  const watchTime = $("watch-time");
   const keys = new Set();
   const storageKey = "on-my-way.elderbrook.v1";
   const fresh = () => ({ zoom: .48, survey: {}, x: -8, z: 7.6, yaw: .45, clock: 0, watch: false, entries: {}, cargo: null, cargoAt: 0, adaSource: null, seeds: null, speech: 0, unread: false });
@@ -44,7 +47,7 @@
   const sky = new THREE.HemisphereLight("#dce3db", "#747c5d", 1.62);
   scene.add(sky);
   const sun = new THREE.DirectionalLight("#f4e3c8", 2.45);
-  sun.position.set(-23, 36, 11);
+  const lightOffset = new THREE.Vector3(-23, 36, 11);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
   sun.shadow.camera.left = -34;
@@ -56,7 +59,7 @@
   sun.shadow.bias = -.00012;
   sun.shadow.autoUpdate = false;
   sun.shadow.needsUpdate = true;
-  scene.add(sun);
+  scene.add(sun, sun.target);
 
   const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, .1, 135);
   const look = new THREE.Vector3(state.x, 0, state.z);
@@ -90,7 +93,7 @@
   let residentsMoved = false;
   let savedClock = 0;
   let regularSession;
-  let lastStep = 0;
+  let nextFootfall = Math.PI * .5;
   let lastSoundAt = 0;
 
   function resize() {
@@ -137,10 +140,23 @@
 
   const minuteOfDay = () => (430 + Math.floor(state.clock * 1.2)) % 1440;
 
-  function timeForJournal() {
+  function exactTime() {
     const minute = minuteOfDay();
-    const hour = Math.floor(minute / 60);
-    if (state.watch) return `Карманные часы · ${String(hour).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
+    return `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
+  }
+
+  function updateWatch() {
+    watchDisplay.hidden = !state.watch;
+    if (!state.watch) return;
+    const time = exactTime();
+    if (watchTime.textContent === time) return;
+    watchTime.textContent = time;
+    watchDisplay.dateTime = time;
+  }
+
+  function timeForJournal() {
+    if (state.watch) return "Карманные часы · " + exactTime();
+    const hour = Math.floor(minuteOfDay() / 60);
     if (hour < 5 || hour >= 21) return "По темноте, наверное, ночь.";
     if (hour < 8) return "По свету, похоже, раннее утро.";
     if (hour < 11) return "Ещё утро, судя по солнцу.";
@@ -214,6 +230,7 @@
 
   $("journal-button").addEventListener("click", showJournal);
   interactButton.addEventListener("click", () => interact(nearest));
+  quickInteract.addEventListener("click", () => interact(nearest));
   view.addEventListener("click", event => {
     if (event.button !== 0 || modalOpen()) return;
     const rect = view.getBoundingClientRect();
@@ -256,10 +273,17 @@
     }
     if (modalOpen()) return;
     keys.clear();
-    FieldMap.draw($("map-canvas"), state);
     map.showModal();
+    FieldMap.open($("map-canvas"), state);
   }
   $("map-button").addEventListener("click", showMap);
+  map.addEventListener("close", FieldMap.close);
+  for (const button of map.querySelectorAll("[data-map]")) {
+    button.addEventListener("click", () => FieldMap.command(button.dataset.map));
+  }
+  for (const button of document.querySelectorAll("[data-zoom]")) {
+    button.addEventListener("click", () => changeZoom(Number(button.dataset.zoom)));
+  }
   for (const dialog of [journal, conversation, map, developer]) {
     dialog.querySelector(".close").addEventListener("click", () => dialog.close());
     dialog.addEventListener("click", event => {
@@ -278,7 +302,9 @@
     body.position.set(state.x, World.height(state.x, state.z), state.z);
     body.rotation.y = Math.PI;
     look.set(state.x, 0, state.z);
-    for (const leg of legs) leg.rotation.x = 0;
+    Figures.pose(World.player, 0);
+    stride = 0;
+    nextFootfall = Math.PI * .5;
     journal.close();
     note("arrival", Story.opening, true);
   });
@@ -315,7 +341,10 @@
     ...World.houses.map(house => [house.location, World.housePoint(house, 0, .8)]),
     ["Мост", { x: 6, z: -2.7 }],
     ["Причал", { x: -1.6, z: 6.7 }],
-    ["Восточный холм", { x: 22.8, z: -10.6 }]
+    ["Восточный холм", { x: 22.8, z: -10.6 }],
+    ["Бринтонские торфяники", { x: -18.4, z: -50.2 }],
+    ["Северная переправа", { x: World.river(-43), z: -43 }],
+    ["Кроуфордские поля", { x: 40.1, z: 15.4 }]
   ];
   for (const [label, place] of devPlaces) {
     const button = document.createElement("button");
@@ -388,6 +417,10 @@
       showMap();
       return;
     }
+    if (map.open && FieldMap.handleKey(event.code)) {
+      event.preventDefault();
+      return;
+    }
     if (modalOpen()) return;
     if (["Equal", "Minus", "NumpadAdd", "NumpadSubtract"].includes(event.code)) {
       event.preventDefault();
@@ -406,6 +439,7 @@
     const key = button.dataset.key;
     button.addEventListener("pointerdown", event => {
       event.preventDefault();
+      if (modalOpen()) return;
       button.setPointerCapture(event.pointerId);
       keys.add(key);
     });
@@ -428,7 +462,7 @@
     }
     let needsStep = false;
     if (horizontal || vertical) {
-      const scale = 5.1 * dt / Math.hypot(horizontal, vertical);
+      const scale = 4.0 * dt / Math.hypot(horizontal, vertical);
       const dx = (Math.cos(yaw) * horizontal + Math.sin(yaw) * vertical) * scale;
       const dz = (Math.cos(yaw) * vertical - Math.sin(yaw) * horizontal) * scale;
       const previousX = state.x;
@@ -439,10 +473,10 @@
       needsStep = step > .0001;
       if (needsStep) {
         body.rotation.y = Math.atan2(dx, dz);
-        stride += step * 6.5;
-        if (stride - lastStep > 3.2) {
-          Soundscape.footstep(Boolean(activeHouse) || World.bridgeside(state.x, state.z) || World.dockside(state.x, state.z));
-          lastStep = stride;
+        stride += step * Math.PI / 1.52;
+        if (stride >= nextFootfall) {
+          Soundscape.footstep(World.stepSurface(state.x, state.z));
+          nextFootfall += Math.PI;
         }
         dirty = true;
       }
@@ -451,8 +485,7 @@
       ? (needsStep ? Math.sin(stride) * .54 : 0)
       : legs[0].rotation.x * Math.exp(-15 * dt);
     if (Math.abs(legAngle - legs[0].rotation.x) > .0001) {
-      legs[0].rotation.x = legAngle;
-      legs[1].rotation.x = -legAngle;
+      Figures.pose(World.player, legAngle);
       sun.shadow.needsUpdate = true;
       needsRender = true;
     }
@@ -478,11 +511,14 @@
       }
       if (house) note("house-" + house.location, Story.visit(house.location));
     }
-    const onBridge = World.bridgeside(state.x, state.z);
-    if (onBridge && state.x > 4 && state.x < 9) note("bridge", Story.notes.bridge);
-    const location = house?.location ?? (onBridge ? "Мост через Уинн"
-      : state.x > 16 && state.z < -3 ? "Восточный холм"
-      : state.x > -2 && state.x < 3 && state.z > 3 && state.z < 12 ? "Старый причал" : "Элдербрук");
+    const span = World.crossing(state.x, state.z);
+    const district = World.district(state.x, state.z);
+    if (span && Math.abs(state.x - (span.x1 + span.x2) / 2) < 2) note(span.id, Story.notes[span.id]);
+    if (district?.id === "moor") note("moor", Story.notes.moor);
+    if (district?.id === "mill") note("fields", Story.notes.fields);
+    const location = house?.location ?? span?.name
+      ?? (state.x > 16 && state.x < 30 && state.z < -3 && state.z > -19 ? "Восточный холм"
+        : state.x > -2 && state.x < 6 && state.z > 3 && state.z < 12 ? "Старый причал" : district?.name ?? "");
     if (location !== currentLocation) {
       locationName.textContent = location;
       locationAnimation?.cancel();
@@ -503,7 +539,9 @@
       nearest = target;
       distance = separation;
     }
-    if (nearest && !modalOpen()) {
+    const available = Boolean(nearest) && !modalOpen();
+    quickInteract.disabled = !available;
+    if (available) {
       marker.set(nearest.x, nearest.y + .27, nearest.z).project(camera);
       interaction.style.left = `${(1 + marker.x) * 50}%`;
       interaction.style.top = `${(1 - marker.y) * 50}%`;
@@ -532,7 +570,7 @@
       if (minute !== lastLightMinute) {
         const angle = (minute - 360) * Math.PI / 720;
         const daylight = Math.max(0, Math.sin(angle));
-        sun.position.set(-Math.cos(angle) * 27, 8 + daylight * 36, 12);
+        lightOffset.set(-Math.cos(angle) * 27, 8 + daylight * 36, 12);
         const twilight = THREE.MathUtils.smoothstep(daylight, 0, .24);
         sun.intensity = .16 + twilight * .65 + daylight * 2.35;
         sky.intensity = .38 + twilight * .72 + daylight * 1.03;
@@ -543,6 +581,7 @@
       lastWorldTick = time;
     }
     updatePlace();
+    updateWatch();
     if (!activeHouse && !paused) {
       const visualClock = state.clock + Math.min((time - lastWorldTick) / 1000, .22);
       if (World.animate(visualClock, dt, state, false)) {
@@ -558,7 +597,7 @@
       Soundscape.update(state.clock, Boolean(activeHouse), Math.abs(state.x - World.river(state.z)));
       lastSoundAt = time;
     }
-    const ground = World.height(state.x, state.z) + (activeHouse ? .19 : 0);
+    const ground = activeHouse ? activeHouse.y + .19 : World.height(state.x, state.z);
     if (body.position.x !== state.x || body.position.z !== state.z || body.position.y !== ground) {
       body.position.set(state.x, ground, state.z);
       sun.shadow.needsUpdate = true;
@@ -612,7 +651,14 @@
       save();
       saveAt = time + 750;
     }
+    const lightX = Math.round(state.x / 5) * 5;
+    const lightZ = Math.round(state.z / 5) * 5;
+    if (sun.target.position.x !== lightX || sun.target.position.z !== lightZ) {
+      sun.target.position.set(lightX, 0, lightZ);
+      sun.shadow.needsUpdate = true;
+    }
     if (needsRender) {
+      sun.position.copy(sun.target.position).add(lightOffset);
       World.setFoliageFocus(body.position);
       renderer.render(scene, camera);
       needsRender = false;

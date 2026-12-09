@@ -9,6 +9,7 @@
   <link rel="stylesheet" href="game/style.css">
   <script defer src="vendor/three.min.js"></script>
   <script defer src="game/surfaces.js"></script>
+  <script defer src="game/characters.js"></script>
   <script defer src="game/world.js"></script>
   <script defer src="game/story.js"></script>
   <script defer src="game/portraits.js"></script>
@@ -23,6 +24,9 @@
       <span>В дороге</span>
     </div>
     <div class="edition">Сентябрь 1912</div>
+    <time id="watch-display" class="watch-display" aria-label="Время по карманным часам" hidden>
+      <span class="watch-face" aria-hidden="true"></span><span id="watch-time"></span>
+    </time>
     <div class="field-buttons">
     <button id="map-button" class="journal-button" type="button" aria-controls="map">Карта <kbd>M</kbd></button>
     <button id="journal-button" class="journal-button" type="button" aria-controls="journal" aria-expanded="false">
@@ -47,12 +51,16 @@
     </div>
     <div id="error" class="error" role="alert" hidden>Для запуска игры нужен браузер с поддержкой WebGL 2 и включённым аппаратным ускорением.</div>
   </main>
-  <footer class="controls">
-    <span><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> Движение</span>
-    <span><kbd>Q</kbd> <kbd>R</kbd> Поворот камеры</span>
-    <span class="zoom-guide"><kbd>+</kbd> <kbd>−</kbd> Зум</span>
-    <span><kbd>E</kbd> / ЛКМ</span>
-    <span class="controls-end"><span id="save-status"></span><span id="dev-status" hidden>Тестовый режим</span></span>
+  <footer class="controls" aria-label="Управление">
+    <div class="controls-bar">
+      <span><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> Движение</span>
+      <span><button type="button" data-key="KeyQ" aria-label="Повернуть влево">Q</button>
+        <button type="button" data-key="KeyR" aria-label="Повернуть вправо">R</button> Поворот</span>
+      <span class="zoom-guide"><button type="button" data-zoom="-.2" aria-label="Приблизить камеру">+</button>
+        <button type="button" data-zoom=".2" aria-label="Отдалить камеру">−</button> Зум</span>
+      <button id="quick-interact" type="button">E / ЛКМ</button>
+      <span class="controls-end"><span id="save-status"></span><span id="dev-status" hidden>Тестовый режим</span></span>
+    </div>
   </footer>
   <dialog id="developer" class="developer" aria-labelledby="dev-title">
     <div class="panel-top"><h1 id="dev-title">Режим разработчика</h1><button class="close" type="button" aria-label="Закрыть панель">×</button></div>
@@ -69,22 +77,31 @@
     <button type="button" class="reset" id="dev-exit">Вернуться к обычной игре</button>
   </dialog>
   <dialog id="map" class="map" aria-labelledby="map-title">
-    <div class="panel-top"><h1 id="map-title">Карта Элдербрука</h1><button class="close" type="button" aria-label="Закрыть карту">×</button></div>
-    <canvas id="map-canvas" width="640" height="580" aria-label="Карта долины с отметкой текущего положения"></canvas>
-    <p class="map-legend"><span>Набросок</span><span>Заметил издалека</span><span>Осмотрел</span></p>
+    <div class="panel-top"><h1 id="map-title">Долина Уинн</h1><button class="close" type="button" aria-label="Закрыть карту">×</button></div>
+    <canvas id="map-canvas" aria-label="Рельефная карта долины с отметкой текущего положения"></canvas>
+    <div class="map-tools">
+      <p class="map-legend"><span>Набросок</span><span>Заметил издалека</span><span>Осмотрел</span></p>
+      <div class="map-actions">
+        <button type="button" data-map="left" aria-label="Повернуть карту влево">↶</button>
+        <button type="button" data-map="right" aria-label="Повернуть карту вправо">↷</button>
+        <button type="button" data-map="in" aria-label="Приблизить карту">+</button>
+        <button type="button" data-map="out" aria-label="Отдалить карту">−</button>
+        <button type="button" data-map="player">К герою</button>
+      </div>
+    </div>
   </dialog>
   <dialog id="journal" class="journal">
     <div class="panel-top"><span class="eyebrow">Личные записи</span><button class="close" type="button" aria-label="Закрыть дневник">×</button></div>
     <h1>Полевой дневник</h1>
     <p id="journal-time" class="journal-time"></p>
-    <p id="empty-journal">Здесь появятся записи о том, что вы заметите в Элдербруке.</p>
+    <p id="empty-journal">Здесь появятся записи о том, что вы заметите в пути.</p>
     <ol id="entries"></ol>
     <button id="reset" class="reset" type="button">Начать заново</button>
   </dialog>
   <dialog id="conversation" class="conversation">
     <div class="panel-top"><span id="speaker" class="eyebrow"></span><button class="close" type="button" aria-label="Закрыть разговор">×</button></div>
     <div class="dialogue-line">
-      <canvas id="portrait" width="64" height="64" aria-hidden="true" hidden></canvas>
+      <canvas id="portrait" width="256" height="256" aria-hidden="true" hidden></canvas>
       <p id="speech"></p>
     </div>
     <div id="choices"></div>
