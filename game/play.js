@@ -613,6 +613,7 @@
       saveAt = time + 750;
     }
     if (needsRender) {
+      World.setFoliageFocus(body.position);
       renderer.render(scene, camera);
       needsRender = false;
     }

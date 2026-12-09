@@ -58,6 +58,37 @@ const World = (() => {
     return materials.get(key);
   }
 
+  const foliageFocus = { value: new Vector3() };
+
+  function canopyMaterial(color) {
+    const key = color + "canopy";
+    if (materials.has(key)) return materials.get(key);
+    const canopy = material(color).clone();
+    canopy.onBeforeCompile = shader => {
+      shader.uniforms.foliageFocus = foliageFocus;
+      shader.vertexShader = "varying vec3 leafInView;\n" + shader.vertexShader.replace(
+        "#include <project_vertex>", "#include <project_vertex>\nleafInView = mvPosition.xyz;"
+      );
+      shader.fragmentShader = "varying vec3 leafInView;\nuniform vec3 foliageFocus;\n"
+        + shader.fragmentShader.replace("#include <clipping_planes_fragment>", `
+          #include <clipping_planes_fragment>
+          vec3 heroInView = (viewMatrix * vec4(foliageFocus, 1.0)).xyz;
+          vec2 offsetFromHero = (leafInView.xy - heroInView.xy) * vec2(1.0, 0.82);
+          float ahead = smoothstep(0.08, 0.6, leafInView.z - heroInView.z);
+          float clearing = (1.0 - smoothstep(0.55, 1.7, length(offsetFromHero))) * ahead;
+          float dither = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+          if (dither < clearing * 0.88) discard;
+        `);
+    };
+    materials.set(key, canopy);
+    return canopy;
+  }
+
+  function setFoliageFocus(position) {
+    foliageFocus.value.copy(position);
+    foliageFocus.value.y += .84;
+  }
+
   function boxSurface(width, height, depth, surface) {
     const geometry = boxShape.clone();
     const uv = geometry.attributes.uv;
@@ -93,7 +124,8 @@ const World = (() => {
     const transform = new THREE.Object3D();
     for (const [geometry, colors] of source) {
       for (const [color, items] of colors) {
-        const batch = new THREE.InstancedMesh(geometry, material(color), items.length);
+        const surface = geometry === crownShape ? canopyMaterial(color) : material(color);
+        const batch = new THREE.InstancedMesh(geometry, surface, items.length);
         items.forEach(([x, y, z, w, h, d, turn], index) => {
           transform.position.set(x, y, z);
           transform.scale.set(w, h, d);
@@ -780,5 +812,5 @@ const World = (() => {
   }
 
   return { scene, player, targets, height, walkable, insideHouse, interiors, bridgeside, consequences,
-    streamAround, animate, showLetter, captureResidents, ground, river, roads, houses, housePoint, dockside };
+    streamAround, animate, showLetter, captureResidents, setFoliageFocus, ground, river, roads, houses, housePoint, dockside };
 })();
