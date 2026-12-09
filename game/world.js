@@ -11,9 +11,31 @@ const World = (() => {
   const targets = [];
   const obstacles = [];
   const decorations = new Map();
+  const residents = [];
+  const chunks = new Map();
+  const chunkSize = 20;
+  const visibleRadius = 27;
+  let chunkRange = "";
+  const flow = { value: 0 };
+  const waterMaterial = new MeshStandardMaterial({
+    vertexColors: true, roughness: .62, metalness: .10, side: THREE.DoubleSide
+  });
+  waterMaterial.onBeforeCompile = shader => {
+    shader.uniforms.flow = flow;
+    shader.vertexShader = "varying vec2 riverPosition;\n" + shader.vertexShader.replace(
+      "#include <begin_vertex>", "#include <begin_vertex>\nriverPosition = position.xz;");
+    shader.fragmentShader = "varying vec2 riverPosition;\nuniform float flow;\n"
+      + shader.fragmentShader.replace("#include <color_fragment>", `
+        #include <color_fragment>
+        vec2 p = riverPosition - vec2(0.0, flow * 0.43);
+        float ripples = sin(p.x * 17.0 + p.y * 1.8) * sin(p.y * 4.2 + sin(p.x * 4.1));
+        diffuseColor.rgb += smoothstep(0.65, 0.94, ripples) * 0.06;
+      `);
+  };
   const cargo = new Group();
   const cargoCover = new Group();
   const seedSacks = new Group();
+  const watch = new Group();
 
   let seed = 120912;
   function random() {
@@ -36,16 +58,16 @@ const World = (() => {
     return mesh;
   }
 
-  function scatter(geometry, color, x, y, z, width, height, depth, turn = 0) {
-    if (!decorations.has(geometry)) decorations.set(geometry, new Map());
-    const colors = decorations.get(geometry);
+  function scatter(geometry, color, x, y, z, width, height, depth, turn = 0, items = decorations) {
+    if (!items.has(geometry)) items.set(geometry, new Map());
+    const colors = items.get(geometry);
     if (!colors.has(color)) colors.set(color, []);
     colors.get(color).push([x, y, z, width, height, depth, turn]);
   }
 
-  function flushDecorations() {
+  function flushDecorations(group, source) {
     const transform = new THREE.Object3D();
-    for (const [geometry, colors] of decorations) {
+    for (const [geometry, colors] of source) {
       for (const [color, items] of colors) {
         const batch = new THREE.InstancedMesh(geometry, material(color), items.length);
         items.forEach(([x, y, z, w, h, d, turn], index) => {
@@ -57,7 +79,7 @@ const World = (() => {
         });
         batch.receiveShadow = true;
         batch.castShadow = geometry === crownShape || geometry === trunkShape;
-        scene.add(batch);
+        group.add(batch);
       }
     }
   }
@@ -104,7 +126,9 @@ const World = (() => {
       const front = Math.abs(pz - h.d / 2) < radius + .08 && px < h.w / 2 + radius && px > .83 - radius;
       if (side || rear || front) return false;
     }
-    return obstacles.every(o => Math.hypot(x - o.x, z - o.z) > radius + o.radius);
+    const clear = o => Math.hypot(x - o.x, z - o.z) > radius + o.radius;
+    return obstacles.every(clear) && residents.every(resident => clear(resident.collision))
+      && (chunks.get(chunkKey(x, z))?.obstacles.every(clear) ?? true);
   }
 
   function ribbon(points, width, offset, color) {
@@ -141,46 +165,59 @@ const World = (() => {
     scene.add(mesh);
   }
 
-  function terrain() {
-    const geometry = new THREE.PlaneGeometry(104, 104, 148, 148);
+  function chunkKey(x, z) {
+    return Math.floor(x / chunkSize) + ":" + Math.floor(z / chunkSize);
+  }
+
+  function terrain(parent, x0, z0) {
+    const geometry = new THREE.PlaneGeometry(chunkSize, chunkSize, 30, 30);
     geometry.rotateX(-Math.PI / 2);
+    geometry.translate(x0 + chunkSize / 2, 0, z0 + chunkSize / 2);
     const p = geometry.attributes.position;
     const colors = [];
-    const moss = new Color("#8f9e66");
-    const meadow = new Color("#bdc483");
+    const moss = new Color("#819657");
+    const meadow = new Color("#b7bd7a");
     const mud = new Color("#9b9263");
     for (let i = 0; i < p.count; i++) {
       const x = p.getX(i);
       const z = p.getZ(i);
       p.setY(i, ground(x, z));
       const shade = moss.clone().lerp(meadow, .45 + .22 * Math.sin(x * .28 + z * .085)
-        + .14 * Math.cos(z * .49) + .11 * random());
+        + .14 * Math.cos(z * .49) + .09 * Math.sin(x * 16.3 + z * 23.8));
       if (bank(x, z) < 4.7) shade.lerp(mud, .8 * (1 - THREE.MathUtils.smoothstep(bank(x, z), 3.3, 4.7)));
       colors.push(shade.r, shade.g, shade.b);
     }
     geometry.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
     geometry.computeVertexNormals();
-    const land = new Mesh(geometry, new MeshStandardMaterial({ vertexColors: true }));
+    const land = new Mesh(geometry, groundMaterial);
     land.receiveShadow = true;
-    scene.add(land);
-
-    ribbon([[-9, 33], [-7.6, 12], [-8, 6], [-8, 0], [-4.8, -2.4], [1.9, -2.7]], 1.33, .045, "#c8ad7b");
-    ribbon([[-16, 4.55], [-14.1, 4.1], [-11.2, 4.85], [-8, 5.3]], .72, .055, "#c7a77b");
-    ribbon([[-8, .2], [-10, -5], [-8, -8.3], [-5, -7.8], [-2, -11.4], [-4, -18], [-8, -29]], .98, .055, "#c5ae80");
-    ribbon([[10.7, -2.7], [14, -2.5], [17.5, .4], [21, -.3], [25.1, -3.2], [25.3, -9], [22.8, -11.8]], .95, .052, "#c4a977");
-    ribbon([[14.5, -2.3], [16.5, 3.6], [17.2, 10.4], [18, 19], [21, 28]], .72, .045, "#c7ae7d");
+    land.userData.chunkGeometry = true;
+    parent.add(land);
   }
 
-  function water() {
+  function paths() {
+    ribbon([[-9, 33], [-7.6, 12], [-8, 6], [-8, 0], [-4.8, -2.4], [1.9, -2.7]], 1.33, .072, "#c8ad7b");
+    ribbon([[-16, 4.55], [-14.1, 4.1], [-11.2, 4.85], [-8, 5.3]], .72, .075, "#c7a77b");
+    ribbon([[-8, .2], [-10, -5], [-8, -8.3], [-5, -7.8], [-2, -11.4], [-4, -18], [-8, -29]], .98, .075, "#c5ae80");
+    ribbon([[10.7, -2.7], [14, -2.5], [17.5, .4], [21, -.3], [25.1, -3.2], [25.3, -9], [22.8, -11.8]], .95, .075, "#c4a977");
+    ribbon([[14.5, -2.3], [16.5, 3.6], [17.2, 10.4], [18, 19], [21, 28]], .72, .075, "#c7ae7d");
+  }
+
+  const groundMaterial = new MeshStandardMaterial({ vertexColors: true });
+
+  function water(parent, x0, z0) {
+    if (x0 > 15 || x0 + chunkSize < 0) return;
     const positions = [];
     const indices = [];
     const colors = [];
-    for (let i = 0; i <= 160; i++) {
-      const z = -52 + i * .65;
+    const deep = new Color("#368c8e");
+    const shallow = new Color("#8ab6a0");
+    for (let i = 0; i <= 32; i++) {
+      const z = z0 + i * chunkSize / 32;
       for (let j = 0; j <= 6; j++) {
-        const x = river(z) + (j - 3) * 1.19;
+        const x = THREE.MathUtils.clamp(river(z) + (j - 3) * 1.19, x0, x0 + chunkSize);
         positions.push(x, -.48, z);
-        const color = new Color("#368c8e").lerp(new Color("#8ab6a0"), Math.abs(j - 3) / 4 + random() * .09);
+        const color = deep.clone().lerp(shallow, Math.abs(j - 3) / 4);
         colors.push(color.r, color.g, color.b);
         const a = i * 7 + j;
         if (i && j) indices.push(a - 8, a - 1, a - 7, a - 7, a - 1, a);
@@ -191,17 +228,10 @@ const World = (() => {
     shape.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
     shape.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
     shape.computeVertexNormals();
-    const stream = new Mesh(shape, new MeshStandardMaterial({
-      vertexColors: true, roughness: .52, metalness: .12, side: THREE.DoubleSide
-    }));
+    const stream = new Mesh(shape, waterMaterial);
     stream.receiveShadow = true;
-    scene.add(stream);
-    for (let i = 0; i < 155; i++) {
-      const z = random() * 94 - 47;
-      const x = river(z) + (random() - .5) * 5.9;
-      const length = .15 + random() * .68;
-      scatter(boxShape, i % 4 ? "#83bdb0" : "#b2cbab", x, -.467, z, .023, .008, length, .22);
-    }
+    stream.userData.chunkGeometry = true;
+    parent.add(stream);
   }
 
   function bridge() {
@@ -342,18 +372,18 @@ const World = (() => {
   const trunkShape = new THREE.CylinderGeometry(.56, 1, 1, 6);
   const stoneShape = new THREE.IcosahedronGeometry(1, 0);
 
-  function tree(x, z, size, autumn = false) {
+  function tree(x, z, size, autumn = false, details = decorations, collisions = obstacles) {
     const y = ground(x, z);
     const palette = autumn ? ["#b88444", "#cbab53", "#d4b768"] : ["#637b54", "#849754", "#a9af67"];
-    scatter(trunkShape, "#7c6850", x, y + size * .61, z, size * .13, size * 1.22, size * .13);
+    scatter(trunkShape, "#7c6850", x, y + size * .61, z, size * .13, size * 1.22, size * .13, 0, details);
     for (let i = 0; i < 5; i++) {
       const angle = i * 1.55;
       const dx = i ? Math.cos(angle) * size * .47 : 0;
       const dz = i ? Math.sin(angle) * size * .46 : 0;
       scatter(crownShape, palette[i % palette.length], x + dx, y + size * (i ? 1.21 + random() * .30 : 1.68), z + dz,
-        size * (.57 + random() * .16), size * (.66 + random() * .3), size * .65, random() * 6);
+        size * (.57 + random() * .16), size * (.66 + random() * .3), size * .65, random() * 6, details);
     }
-    obstacles.push({ x, z, radius: size * .14 });
+    collisions.push({ x, z, radius: size * .14 });
   }
 
   function hedges(x, z, length, axis) {
@@ -461,6 +491,16 @@ const World = (() => {
         size, .24 - i * .015, size * .80, i);
     }
     targets.push({ id: "hill", label: "Осмотреть каменный знак", x: cairnX, y: ground(cairnX, cairnZ) + .65, z: cairnZ });
+    const watchX = 21.67;
+    const watchZ = -13.1;
+    watch.position.set(watchX, ground(watchX, watchZ) + .04, watchZ);
+    const casing = new Mesh(new THREE.CylinderGeometry(.13, .13, .045, 12), material("#ad8141"));
+    const face = new Mesh(new THREE.CylinderGeometry(.105, .105, .046, 12), material("#efdbab"));
+    face.position.y = .008;
+    watch.add(casing, face);
+    box(watch, 0, .016, -.14, .061, .044, .079, "#9d7330");
+    scene.add(watch);
+    targets.push({ id: "watch", label: "Осмотреть часы", x: watchX, y: watch.position.y + .22, z: watchZ });
 
     const trees = [
       [-20, 1, 2.1, true], [-12.1, -3.5, 1.54, true], [-22, -6.5, 2.1], [-19.9, -10.1, 2.1],
@@ -470,39 +510,78 @@ const World = (() => {
       [19.25, 1.2, 1.55, true], [28.2, -7.8, 2.6], [24.6, -15.6, 2.2, true]
     ];
     for (const [x, z, size, autumn] of trees) tree(x, z, size, autumn);
-    for (let i = 0; i < 230; i++) {
-      const x = random() * 86 - 43;
-      const z = random() * 86 - 43;
-      if (bank(x, z) < 4.95 || (Math.abs(x) < 28 && Math.abs(z) < 21)) continue;
-      tree(x, z, 1.1 + random() * 1.8, random() > .72);
-    }
   }
 
-  function meadow() {
-    const plant = new THREE.ConeGeometry(1, 1, 3);
-    const flower = new THREE.IcosahedronGeometry(1, 0);
-    for (let i = 0; i < 3400; i++) {
-      const x = random() * 73 - 36.5;
-      const z = random() * 73 - 36.5;
+  const grass = new THREE.ConeGeometry(1, 1, 3);
+  const bloom = new THREE.IcosahedronGeometry(1, 0);
+
+  function meadow(x0, z0, details, collisions) {
+    for (let i = 0; i < 350; i++) {
+      const x = x0 + random() * chunkSize;
+      const z = z0 + random() * chunkSize;
       if (bank(x, z) < 3.4 || insideHouse(x, z)) continue;
       if ((Math.abs(x + 8) < 1.7 && z > 1) || (Math.abs(z + 2.7) < 1.55 && x > -7 && x < 16)) continue;
       const y = ground(x, z);
       if (i % 19 === 0) {
         const size = .05 + random() * .20;
-        scatter(stoneShape, i % 2 ? "#9c987e" : "#b7aa8a", x, y, z, size, size * .65, size * .82, random() * 6);
+        scatter(stoneShape, i % 2 ? "#9c987e" : "#b7aa8a", x, y, z, size, size * .65, size * .82, random() * 6, details);
       } else {
         const tall = bank(x, z) < 5.4;
         const size = .12 + random() * (tall ? .39 : .21);
         const color = tall ? "#999b61" : i % 2 ? "#9ba76b" : "#788b52";
-        scatter(plant, color, x, y + size * .40, z, size * .20, size, size * .22, i);
+        scatter(grass, color, x, y + size * .40, z, size * .24, size, size * .25, i, details);
         if (i % 10 === 0) {
-          scatter(flower, i % 3 ? "#e4d8a4" : "#dcb864", x, y + size * .91, z, .042, .032, .046);
+          scatter(bloom, i % 3 ? "#ebddb1" : "#c7834d", x, y + size * .91, z, .065, .035, .066, 0, details);
         }
+      }
+      if (i % 21 === 0 && bank(x, z) > 5 && (Math.abs(x) > 28 || Math.abs(z) > 21)) {
+        tree(x, z, 1.1 + random() * 1.8, random() > .72, details, collisions);
       }
     }
   }
 
-  function person(x, z, coat, hat, role, heading) {
+  function streamAround(x, z) {
+    const left = Math.floor((x - visibleRadius) / chunkSize);
+    const right = Math.floor((x + visibleRadius) / chunkSize);
+    const top = Math.floor((z - visibleRadius) / chunkSize);
+    const bottom = Math.floor((z + visibleRadius) / chunkSize);
+    const range = [left, right, top, bottom].join(":");
+    if (range === chunkRange) return false;
+    chunkRange = range;
+    const visible = new Set();
+    for (let row = top; row <= bottom; row++) {
+      for (let col = left; col <= right; col++) {
+        const key = col + ":" + row;
+        visible.add(key);
+        if (chunks.has(key)) continue;
+        seed = (Math.imul(col, 73856093) ^ Math.imul(row, 19349663) ^ 120912) >>> 0;
+        const x0 = col * chunkSize;
+        const z0 = row * chunkSize;
+        const group = new Group();
+        const details = new Map();
+        const collisions = [];
+        group.name = "chunk " + key;
+        terrain(group, x0, z0);
+        water(group, x0, z0);
+        meadow(x0, z0, details, collisions);
+        flushDecorations(group, details);
+        chunks.set(key, { group, obstacles: collisions });
+        scene.add(group);
+      }
+    }
+    for (const [key, chunk] of chunks) {
+      if (visible.has(key)) continue;
+      chunk.group.removeFromParent();
+      for (const object of chunk.group.children) {
+        if (object.isInstancedMesh) object.dispose();
+        if (object.userData.chunkGeometry) object.geometry.dispose();
+      }
+      chunks.delete(key);
+    }
+    return true;
+  }
+
+  function person(x, z, coat, hat, role, heading, route) {
     const body = new Group();
     body.position.set(x, ground(x, z), z);
     body.rotation.y = heading;
@@ -526,22 +605,22 @@ const World = (() => {
       box(body, side * .32, .70, .02, .108, .12, .13, "#d6a17d");
     }
     if (role) {
-      targets.push({ ...role, x, y: ground(x, z) + 1.62, z });
-      obstacles.push({ x, z, radius: .30 });
+      const target = { ...role, x, y: ground(x, z) + 1.62, z };
+      targets.push(target);
+      residents.push({ body, legs, target, route, home: [x, z], collision: { x, z, radius: .3 } });
     }
     return { body, legs };
   }
 
-  terrain();
-  water();
+  paths();
   bridge();
   dressVillage();
-  meadow();
   const player = person(-8, 7.6, "#465e59", "#594c3e", null, Math.PI);
-  person(-10.2, 4.95, "#977056", "#786750", { id: "ada", label: "Поговорить с Адой" }, .6);
-  person(.1, 6.6, "#596d6b", "#6e6653", { id: "tom", label: "Поговорить с Томом" }, -.9);
-  person(-16.65, -2.98, "#786856", "#a27f55", { id: "nell", label: "Поговорить с Нелл" }, .29);
-  flushDecorations();
+  person(-10.2, 4.95, "#977056", "#786750", { id: "ada", label: "Поговорить с Адой" }, .6, [-12.4, 4.65]);
+  person(.1, 6.6, "#596d6b", "#6e6653", { id: "tom", label: "Поговорить с Томом" }, -.9, [2.4, 5.5]);
+  person(-16.65, -2.98, "#786856", "#a27f55", { id: "nell", label: "Поговорить с Нелл" }, .29, [-16.75, -4.9]);
+  flushDecorations(scene, decorations);
+  decorations.clear();
 
   function interiors(active) {
     for (const house of houses) {
@@ -555,9 +634,47 @@ const World = (() => {
     cargo.position.set(x, ground(x, z), z);
     cargoCover.visible = state.cargo === "toldTom";
     seedSacks.visible = Boolean(state.seeds);
+    watch.visible = !state.watch;
     const [sx, sz] = state.seeds === "seedsHill" ? [-18.95, -2.05] : [-15.25, -5.9];
     seedSacks.position.set(sx, ground(sx, sz), sz);
   }
 
-  return { scene, player, targets, height, walkable, insideHouse, interiors, bridgeside, consequences };
+  function animate(clock, dt, state, paused) {
+    flow.value = clock;
+    let moved = false;
+    residents.forEach(({ body, legs, target, route, home, collision }, i) => {
+      if (paused || Math.hypot(body.position.x - state.x, body.position.z - state.z) < 2.3) return;
+      const phase = (clock + i * 3) % 46;
+      const fraction = Math.max(0, Math.min(1, (phase - 12) / 6, (37 - phase) / 6));
+      const [rx, rz] = target.id === "tom" && state.cargo === "toldTom" ? [1.85, 6] : route;
+      const goalX = THREE.MathUtils.lerp(home[0], rx, fraction);
+      const goalZ = THREE.MathUtils.lerp(home[1], rz, fraction);
+      const dx = goalX - body.position.x;
+      const dz = goalZ - body.position.z;
+      const distance = Math.hypot(dx, dz);
+      const step = Math.min(distance, dt * .9);
+      if (step < .001) {
+        if (legs[0].rotation.x !== 0) moved = true;
+        legs[0].rotation.x = 0;
+        legs[1].rotation.x = 0;
+        return;
+      }
+      const x = body.position.x + dx / distance * step;
+      const z = body.position.z + dz / distance * step;
+      if (Math.hypot(x - state.x, z - state.z) < .68) return;
+      const y = ground(x, z);
+      body.position.set(x, y, z);
+      body.rotation.y = Math.atan2(dx, dz);
+      legs[0].rotation.x = Math.sin(clock * 10) * .38;
+      legs[1].rotation.x = -legs[0].rotation.x;
+      target.x = collision.x = x;
+      target.z = collision.z = z;
+      target.y = y + 1.62;
+      moved = true;
+    });
+    return moved;
+  }
+
+  return { scene, player, targets, height, walkable, insideHouse, interiors, bridgeside, consequences,
+    streamAround, animate };
 })();

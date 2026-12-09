@@ -18,7 +18,6 @@ button:focus-visible { outline: 2px solid #aa7436; outline-offset: 3px; }
 .brand { display: flex; align-items: center; gap: 12px; font: 27px Georgia, serif; white-space: nowrap; }
 .brand-mark { width: 35px; height: 35px; }
 .edition { display: flex; gap: 10px; align-items: center; color: var(--muted); font-size: 11px; font-weight: 650; letter-spacing: .12em; text-transform: uppercase; }
-.dot { height: 3px; width: 3px; border-radius: 50%; background: #9c7951; }
 .journal-button { margin-left: auto; display: flex; align-items: center; gap: 9px; border: 1px solid #bdc3a9; border-radius: 4px; background: #e7e9d8; padding: 8px 11px; font-size: 13px; font-weight: 650; }
 .journal-button svg { width: 19px; height: 19px; }
 .journal-button:hover { background: #dce1cb; }
@@ -26,7 +25,7 @@ button:focus-visible { outline: 2px solid #aa7436; outline-offset: 3px; }
 kbd { font: 11px system-ui, sans-serif; min-width: 20px; min-height: 20px; display: inline-grid; place-content: center; border: 1px solid currentColor; border-radius: 3px; padding: 1px 3px; opacity: .8; }
 #stage { position: relative; isolation: isolate; overflow: hidden; background: #a4ba86; }
 #view, #view canvas, .vignette { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
-#view canvas { touch-action: none; }
+#view canvas { touch-action: none; image-rendering: pixelated; }
 .vignette { pointer-events: none; background: linear-gradient(0deg,#172e24b8,transparent 31%), radial-gradient(ellipse at 50% 40%,transparent 55%,#1e322529); }
 .location { position: absolute; left: clamp(19px, 4vw, 58px); bottom: clamp(23px, 5vh, 58px); color: #fff8e4; pointer-events: none; text-shadow: 0 2px 14px #25312c8f; }
 .location-region, .eyebrow { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .21em; }
@@ -46,13 +45,17 @@ dialog::backdrop { background: #172f286b; }
 .eyebrow { color: #6b6949; }
 .close { background: none; border: 0; font: 25px/1 Georgia, serif; padding: 0 4px 3px; }
 h1 { font: 34px Georgia, serif; margin: 10px 0 15px; }
-#empty-journal { color: var(--muted); }
+#empty-journal, .journal-time { color: var(--muted); }
+.journal-time { font-size: 13px; margin: -5px 0 15px; }
 #entries { list-style: none; padding: 0; margin: 0; }
 #entries li { border-top: 1px solid var(--rule); padding: 12px 0; }
 #entries b { font: bold 17px Georgia, serif; }
 #entries p { margin: 5px 0 0; font-size: 14px; line-height: 1.5; }
 .reset { background: none; border: 0; padding: 0; margin-top: 15px; font-size: 12px; text-decoration: underline; }
-.conversation { margin: auto auto max(65px, 8vh); }
+.conversation { margin: auto auto max(65px, 8vh); width: min(585px, calc(100vw - 28px)); }
+.dialogue-line { display: flex; gap: clamp(12px, 2.4vw, 22px); align-items: flex-start; margin-block: 12px; }
+#portrait { width: clamp(84px, 14vw, 128px); height: auto; flex: 0 0 auto; border: 2px solid #827356; image-rendering: pixelated; }
+.dialogue-line #speech { margin: 0; }
 #speech { font: 21px/1.45 Georgia, serif; margin: 12px 0 18px; }
 #choices { display: grid; gap: 6px; }
 #choices button { text-align: left; padding: 9px 11px; border: 1px solid #c7c6ae; border-radius: 3px; background: #e9ebdb; font-size: 13px; }
@@ -64,7 +67,7 @@ h1 { font: 34px Georgia, serif; margin: 10px 0 15px; }
   .brand { font-size: 21px; gap: 6px; }
   .brand-mark { width: 27px; height: 27px; }
   .edition { font-size: 9px; letter-spacing: .03em; gap: 4px; }
-  .edition span:first-child, .edition .dot, .journal-button kbd, .controls-end { display: none; }
+  .journal-button kbd, .controls-end { display: none; }
   .journal-button { padding: 6px; }
   .controls { font-size: 10px; justify-content: space-between; }
   .controls kbd { min-width: 13px; min-height: 15px; font-size: 9px; padding-inline: 1px; }

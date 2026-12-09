@@ -10,6 +10,7 @@
   <script defer src="vendor/three.min.js"></script>
   <script defer src="game/world.js"></script>
   <script defer src="game/story.js"></script>
+  <script defer src="game/portraits.js"></script>
   <script defer src="game/play.js"></script>
 </head>
 <body>
@@ -18,7 +19,7 @@
       <svg class="brand-mark" viewBox="0 0 42 42" aria-hidden="true"><path d="M21 2 40 21 21 40 2 21Z" fill="none" stroke="currentColor"/><path d="M13 30c1-10 14-7 14-14m-12-2 6-5 6 5H15Zm6 1v7m-6 0h12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
       <span>В дороге</span>
     </div>
-    <div class="edition"><span>Англия</span><span class="dot"></span><span>Сентябрь 1912</span></div>
+    <div class="edition">Сентябрь 1912</div>
     <button id="journal-button" class="journal-button" type="button" aria-controls="journal" aria-expanded="false">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6v14m0-14c-3-3-6-3-9-2v14c3-1 6-1 9 2 3-3 6-3 9-2V4c-3-1-6-1-9 2Z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>
       Дневник <span id="unread" class="unread" hidden></span><kbd>J</kbd>
@@ -59,13 +60,17 @@
   <dialog id="journal" class="journal">
     <div class="panel-top"><span class="eyebrow">Личные записи</span><button class="close" type="button" aria-label="Закрыть дневник">×</button></div>
     <h1>Полевой дневник</h1>
+    <p id="journal-time" class="journal-time"></p>
     <p id="empty-journal">Здесь появятся записи о том, что вы заметите в Элдербруке.</p>
     <ol id="entries"></ol>
     <button id="reset" class="reset" type="button">Начать заново</button>
   </dialog>
   <dialog id="conversation" class="conversation">
     <div class="panel-top"><span id="speaker" class="eyebrow"></span><button class="close" type="button" aria-label="Закрыть разговор">×</button></div>
-    <p id="speech"></p>
+    <div class="dialogue-line">
+      <canvas id="portrait" width="64" height="64" aria-hidden="true" hidden></canvas>
+      <p id="speech"></p>
+    </div>
     <div id="choices"></div>
   </dialog>
 </body>

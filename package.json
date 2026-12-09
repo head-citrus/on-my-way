@@ -1,0 +1,16 @@
+{
+  "name": "on-my-way",
+  "productName": "On My Way",
+  "version": "0.1.0",
+  "description": "A story-driven exploration game set in Edwardian England",
+  "private": true,
+  "main": "desktop/main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "package": "electron-packager . OnMyWay --out=dist --overwrite --prune --ignore=/dist --ignore=/\\.github --ignore=/vendor-src"
+  },
+  "devDependencies": {
+    "@electron/packager": "20.3.1",
+    "electron": "45.7.0"
+  }
+}

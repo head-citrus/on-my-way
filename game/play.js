@@ -8,7 +8,7 @@
   const interaction = $("interaction");
   const keys = new Set();
   const storageKey = "on-my-way.elderbrook.v1";
-  const fresh = () => ({ x: -8, z: 7.6, yaw: .45, entries: {}, cargo: null, seeds: null, unread: false });
+  const fresh = () => ({ x: -8, z: 7.6, yaw: .45, clock: 0, watch: false, entries: {}, cargo: null, seeds: null, unread: false });
   let state = fresh();
   let persistent = true;
   try {
@@ -27,7 +27,7 @@
     $("error").hidden = false;
     return;
   }
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+  renderer.setPixelRatio(.64);
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -35,7 +35,8 @@
   renderer.toneMappingExposure = 1.26;
   view.append(renderer.domElement);
   const scene = World.scene;
-  scene.add(new THREE.HemisphereLight("#ffedc7", "#889474", 1.62));
+  const sky = new THREE.HemisphereLight("#ffedc7", "#889474", 1.62);
+  scene.add(sky);
   const sun = new THREE.DirectionalLight("#fff0cf", 2.45);
   sun.position.set(-23, 36, 11);
   sun.castShadow = true;
@@ -66,6 +67,9 @@
   let dirty = false;
   let stride = 0;
   let needsRender = true;
+  let lastWorldTick = 0;
+  let lastLightMinute = -1;
+  let savedClock = 0;
 
   function resize() {
     const { clientWidth: width, clientHeight: height } = view;
@@ -91,7 +95,8 @@
         persistent = false;
       }
     }
-    $("save-status").textContent = persistent ? "Автосохранение в этом браузере" : "Сохранение недоступно";
+    $("save-status").textContent = persistent ? "" : "Сохранение недоступно";
+    savedClock = state.clock;
     dirty = false;
   }
 
@@ -112,6 +117,20 @@
     save();
   }
 
+  const minuteOfDay = () => (430 + Math.floor(state.clock * 1.2)) % 1440;
+
+  function timeForJournal() {
+    const minute = minuteOfDay();
+    const hour = Math.floor(minute / 60);
+    if (state.watch) return `Карманные часы · ${String(hour).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
+    if (hour < 5 || hour >= 21) return "По темноте, наверное, ночь.";
+    if (hour < 8) return "По свету, похоже, раннее утро.";
+    if (hour < 11) return "Ещё утро, судя по солнцу.";
+    if (hour < 14) return "Солнце высоко. Должно быть, около полудня.";
+    if (hour < 17) return "Судя по теням, уже после полудня.";
+    return "Похоже, близится вечер.";
+  }
+
   function showJournal() {
     if (conversation.open) return;
     if (journal.open) {
@@ -128,6 +147,7 @@
       return row;
     });
     $("entries").replaceChildren(...items);
+    $("journal-time").textContent = timeForJournal();
     $("empty-journal").hidden = items.length > 0;
     state.unread = false;
     $("unread").hidden = true;
@@ -143,6 +163,7 @@
     if (!result) return;
     const [speaker, speech, choices] = result;
     $("speaker").textContent = speaker;
+    Portraits.draw($("portrait"), nearest.id);
     $("speech").textContent = speech;
     $("choices").replaceChildren(...choices.map(choice => {
       const button = document.createElement("button");
@@ -196,7 +217,7 @@
   });
   window.addEventListener("keyup", event => keys.delete(event.code));
   window.addEventListener("blur", () => { keys.clear(); if (dirty) save(); });
-  window.addEventListener("pagehide", () => { if (dirty) save(); });
+  window.addEventListener("pagehide", save);
   for (const button of document.querySelectorAll("[data-key]")) {
     const key = button.dataset.key;
     button.addEventListener("pointerdown", event => {
@@ -273,7 +294,7 @@
     nearest = null;
     let range = 2.25;
     for (const target of World.targets) {
-      if (target.house && target.house !== activeHouse) continue;
+      if ((target.house && target.house !== activeHouse) || (target.id === "watch" && state.watch)) continue;
       const distance = Math.hypot(state.x - target.x, state.z - target.z);
       if (distance < range) {
         nearest = target;
@@ -293,6 +314,30 @@
     const dt = Math.min((time - (lastTime || time)) / 1000, .05);
     lastTime = time;
     move(dt);
+    if (World.streamAround(state.x, state.z)) {
+      sun.shadow.needsUpdate = true;
+      needsRender = true;
+    }
+    const paused = journal.open || conversation.open || document.hidden;
+    if (!paused && time - lastWorldTick > 95) {
+      const elapsed = Math.min((time - (lastWorldTick || time)) / 1000, .22);
+      state.clock += elapsed;
+      if (World.animate(state.clock, elapsed, state, paused)) sun.shadow.needsUpdate = true;
+      if (state.clock - savedClock >= 10) dirty = true;
+      const minute = Math.floor(minuteOfDay() / 4) * 4;
+      if (minute !== lastLightMinute) {
+        const angle = (minute - 360) * Math.PI / 720;
+        const daylight = Math.max(0, Math.sin(angle));
+        sun.position.set(-Math.cos(angle) * 27, 8 + daylight * 36, 12);
+        const twilight = THREE.MathUtils.smoothstep(daylight, 0, .24);
+        sun.intensity = .16 + twilight * .65 + daylight * 2.35;
+        sky.intensity = .38 + twilight * .72 + daylight * 1.03;
+        sun.shadow.needsUpdate = true;
+        lastLightMinute = minute;
+      }
+      needsRender = true;
+      lastWorldTick = time;
+    }
     updatePlace();
     const ground = World.height(state.x, state.z) + (activeHouse ? .19 : 0);
     if (body.position.x !== state.x || body.position.z !== state.z || body.position.y !== ground) {
@@ -328,6 +373,7 @@
     requestAnimationFrame(draw);
   }
 
+  World.streamAround(state.x, state.z);
   World.interiors(null);
   World.consequences(state);
   note("arrival", Story.opening, true);
