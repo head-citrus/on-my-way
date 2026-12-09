@@ -36,6 +36,7 @@ const World = (() => {
   const cargoCover = new Group();
   const seedSacks = new Group();
   const watch = new Group();
+  const letter = new Group();
 
   let seed = 120912;
   function random() {
@@ -416,12 +417,26 @@ const World = (() => {
     const inn = building(-15, .55, 6.7, 5.7, "#d8b494", "#8e5d49", "ИВА И КЛЮЧ", "Трактир «Ива и ключ»");
     furniture(inn, 1.6, -1.62, 2.1, .78, "#80583a");
     furniture(inn, -1.73, .8, 1.03, .86, "#996940");
-    box(inn.group, -1.73, .994, .79, .29, .045, .39, "#eed7a0");
+    box(inn.group, -1.73, .994, .79, .29, .045, .39, "#b47d47");
+    box(inn.group, -1.73, 1.024, .79, .25, .02, .35, "#eed7a0");
+    targets.push({ id: "innBook", label: "Почитать книгу", x: inn.x - 1.73, y: inn.y + 1.12, z: inn.z + .79, house: inn });
+    const lx = -15.85;
+    const lz = 4.2;
+    letter.position.set(lx, ground(lx, lz), lz);
+    box(letter, 0, .38, 0, .49, .75, .41, "#9d7347");
+    box(letter, .02, .77, 0, .30, .028, .22, "#f1dcb6").rotation.y = .3;
+    scene.add(letter);
+    letter.visible = false;
+    targets.push({ id: "cargoLetter", label: "Прочитать записку", x: lx, y: letter.position.y + .87, z: lz });
     const station = building(-5, -10.6, 5.75, 4.8, "#e8d2a3", "#5f7268", "КОНТОРА", "Почтовая контора");
     furniture(station, 1.58, -.90, 1.49, .88, "#765b3d");
     box(station.group, 1.48, 1.012, -.87, .46, .10, .33, "#7f5039");
     box(station.group, 1.48, 1.006, -.87, .43, .06, .34, "#e7d19c");
     targets.push({ id: "ledger", label: "Осмотреть книгу", x: -3.52, y: station.y + 1.12, z: -11.47, house: station });
+    furniture(station, -1.76, -.92, .91, .75, "#826445");
+    box(station.group, -1.76, .994, -.92, .31, .038, .45, "#9f7847");
+    box(station.group, -1.76, 1.022, -.92, .28, .026, .40, "#e5d0ac");
+    targets.push({ id: "postBook", label: "Почитать справочник", x: -6.76, y: station.y + 1.12, z: -11.52, house: station });
 
     const cottage = building(-15.9, -8.3, 4.65, 3.95, "#c89c80", "#7d6757", "ДОМ САДОВНИЦЫ", "Дом садовницы");
     furniture(cottage, -1.2, -.8, 1.0, .73, "#805d41");
@@ -675,6 +690,12 @@ const World = (() => {
     return moved;
   }
 
+  function showLetter(visible) {
+    if (letter.visible === visible) return false;
+    letter.visible = visible;
+    return true;
+  }
+
   return { scene, player, targets, height, walkable, insideHouse, interiors, bridgeside, consequences,
-    streamAround, animate };
+    streamAround, animate, showLetter };
 })();

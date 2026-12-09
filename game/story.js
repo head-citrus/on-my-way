@@ -7,6 +7,16 @@ const Story = (() => {
     hill: ["Камни на холме", "Под верхним камнем зажат обрывок выцветшей ленты. Отсюда видны обе дороги из долины."],
     watch: ["Карманные часы", "Между камнями на холме лежат карманные часы. На крышке видна царапина в форме буквы."],
     tookWatch: ["Часы у меня", "Поднял часы на холме. Стрелки идут. Интересно, кто оставил их под камнями?"],
+    innBook: ["Книга под лампой", "В трактире лежит потрёпанная книга писем. Героиня просит о помощи, ни разу не сказав, что ей кто-то должен."],
+    postBook: ["Справочник почтмейстера", "В образце протокола утверждение и собственные догадки вынесены в разные графы. Удобно, если собеседник ждёт обвинения."],
+    adaTrust: ["Кто заставил Аду молчать", "Я спросил, чего Ада опасается. Она показала печать фабричной конторы на своём письме. Стало ясно, почему она не решилась обратиться к городской страже."],
+    namedTom: ["Разговор о Томе", "Я назвал Аде Тома. Она взяла карандаш и записала его имя на обороте письма."],
+    deniedTom: ["Ложь у трактира", "Я сказал Аде, что не видел Тома. Она поверила, по крайней мере тогда."],
+    protectedTom: ["Имя осталось при мне", "Я ответил Аде, что не стану называть того, с кем говорил."],
+    tomHeard: ["Том узнал о разговоре", "До Тома дошло, что Ада записала его имя. Он больше не хочет говорить со мной о рейсе."],
+    adaHeard: ["Ада поймала меня на лжи", "Ада спросила Тома о нашем разговоре. Теперь она знает, что я солгал."],
+    nellVouched: ["Слово Нелл о Томе", "Нелл помнит, как Том возил работников бесплатно. Услышав, что мы знакомы, она предложила познакомить меня с людьми на другом берегу."],
+    cargoLetter: ["Письмо у трактира", "Одна из семей получателей оставила записку. Лекарства дошли. Автор просит передать Аде, что управляющий уже начал расспрашивать рабочих о лодке."],
     ledger: ["Книга отправлений", "В 06:10 Том перевёз на восточный берег три ящика без адреса. Рядом с записью стоит подпись Ады."],
     garden: ["Пустая грядка", "Часть грядок убрана, но возле ограды ещё цветёт календула. У Нелл можно спросить, что она собирает."],
     ada: ["Ада у трактира", "Ада ждёт письмо и уверяет, что утренняя лодка вышла пустой."],
@@ -23,43 +33,92 @@ const Story = (() => {
     return ["Внутри · " + location, "Я вошёл сюда с деревенской улицы."];
   }
 
+  const practice = new Set(["innBook", "postBook", "nell"]);
+  const letterArrived = state => state.cargo === "toldAda" && state.clock - state.cargoAt >= 28;
+
   function interact(id, state, record) {
     const option = (label, run) => ({ label, run });
     const close = option("Продолжить путь");
     const tell = (key, line) => option(line, () => {
       state.cargo = key;
+      state.cargoAt = state.clock;
       record(key, notes[key]);
     });
     const sow = (key, line) => option(line, () => {
       state.seeds = key;
       record(key, notes[key]);
     });
+    const mention = (kind, label, reply) => option(label, () => {
+      state.adaSource = { kind, at: state.clock };
+      record(kind, notes[kind]);
+      return ["Ада", reply, [close]];
+    });
+    const newsReachedOthers = state.adaSource && state.clock - state.adaSource.at >= 18;
     record(id, notes[id]);
     switch (id) {
-      case "ada":
-        if (state.cargo === "toldAda") return ["Ада", "Лекарства разберут к вечеру. Фабрика велела лекарю вычеркнуть пострадавших из списка. Вот им и пойдут ящики.", [close]];
-        if (state.cargo === "toldTom") return ["Ада", "Том передал, что ждёт у воды. Схожу к нему после обеда.", [close]];
-        return ["Ада", state.entries.ledger && !state.cargo
-          ? "Ты нашёл запись? Когда обрушилось перекрытие, их вынесли из цеха. Наутро фабрика сказала, что там никого не было. Вот для кого я привезла ящики."
-          : "С утра жду письмо. Том вышел до рассвета, а лодка, говорят, была пуста.",
-        state.entries.ledger && !state.cargo
-          ? [tell("toldAda", "Показать Аде запись"), close] : [close]];
-      case "tom":
+      case "ada": {
+        const answers = [];
+        if (state.entries.ledger && !state.cargo) answers.push(tell("toldAda", "Показать Аде запись"));
+        if (state.entries.tom && !state.adaSource && !state.cargo) {
+          answers.push(
+            mention("namedTom", "Сказать, что говорил с Томом", "С Томом? Подожди, я запишу. Если управляющий ещё придёт, мне нужно будет хоть что-то ему сказать."),
+            mention("deniedTom", "Сказать, что Тома не видел", "Странно. Обычно он у воды. Что ж, спрошу сама."),
+            mention("protectedTom", "Промолчать об имени", "Ясно. Иногда молчание — единственное, что ты можешь для человека сделать."),
+          );
+        }
+        if (state.speech >= 2 && !state.cargo && !state.entries.adaTrust) {
+          answers.push(option("Спросить, чего она опасается", () => {
+            record("adaTrust", notes.adaTrust);
+            return ["Ада", "Видишь печать на конверте? Письмо из фабричной конторы. Если я пойду к страже, оно исчезнет раньше, чем до меня дойдёт очередь.", [close]];
+          }));
+        }
+        answers.push(close);
+        let line = "С утра жду письмо. Том вышел до рассвета, а лодка, говорят, была пуста.";
+        if (state.entries.ledger && !state.cargo) {
+          line = "Ты нашёл запись? Когда обрушилось перекрытие, их вынесли из цеха. Наутро фабрика сказала, что там никого не было. Вот для кого я привезла ящики.";
+        }
+        if (state.cargo === "toldTom") line = "Том передал, что ждёт у воды. Схожу к нему после обеда.";
+        if (state.cargo === "toldAda") line = "Лекарства разберут к вечеру. Фабрика велела лекарю вычеркнуть пострадавших из списка. Вот им и пойдут ящики.";
+        if (newsReachedOthers && state.adaSource.kind === "deniedTom") {
+          record("adaHeard", notes.adaHeard);
+          return ["Ада", "Я видела Тома. Он сказал, что вы разговаривали. Теперь я сама решу, что могу тебе рассказывать.", [close]];
+        }
+        return ["Ада", line, answers];
+      }
+      case "tom": {
+        if (newsReachedOthers && state.adaSource.kind === "namedTom") {
+          record("tomHeard", notes.tomHeard);
+          return ["Том", "Ада спросила про рейс при людях управляющего. Сказала, что ты назвал меня. О лодке при тебе я больше не заговорю.", [close]];
+        }
         if (state.cargo === "toldTom") return ["Том", "Схожу за Аду позднее, если она сама не спустится к воде.", [close]];
         if (state.cargo === "toldAda") return ["Том", "Ада заберёт ящики отсюда. Тогда смогу снова возить людей.", [close]];
         return ["Том", "Утром река была тихой. Если услышишь что-нибудь о том рейсе, сначала загляни ко мне.",
           state.entries.ledger && !state.cargo
             ? [tell("toldTom", "Предупредить Тома о записи"), close] : [close]];
-      case "nell":
-        if (state.seeds) return ["Нелл", state.seeds === "seedsHill"
-          ? "Я уже отложила мешочек семян для холма."
-          : "Принесу семена соседям, когда выпадет первый иней.", [close]];
-        return ["Нелл", state.entries.garden
+      }
+      case "nell": {
+        const answers = [];
+        if (state.entries.garden && !state.seeds) {
+          answers.push(sow("seedsHill", "Оставить семена для холма"), sow("seedsGarden", "Раздать семена соседям"));
+        }
+        if (state.entries.tom && !state.entries.nellVouched) {
+          answers.push(option("Упомянуть, что знаком с Томом", () => {
+            record("nellVouched", notes.nellVouched);
+            return ["Нелл", "Том? У него рука щедрее, чем язык. Когда мои соседи остались без работы, он возил их бесплатно. Я могу свести тебя с ними.", [close]];
+          }));
+        }
+        answers.push(close);
+        let line = state.entries.garden
           ? "Я собираю последние семена календулы. Весной их можно отнести на холм или оставить соседям. Как думаешь?"
-          : "Не топчи дальние грядки, там ещё цветёт календула.",
-        state.entries.garden
-          ? [sow("seedsHill", "Оставить семена для холма"), sow("seedsGarden", "Раздать семена соседям"), close]
-          : [close]];
+          : "Не топчи дальние грядки, там ещё цветёт календула.";
+        if (state.seeds === "seedsHill") line = "Я уже отложила мешочек семян для холма.";
+        if (state.seeds === "seedsGarden") line = "Принесу семена соседям, когда выпадет первый иней.";
+        return ["Нелл", line, answers];
+      }
+      case "innBook":
+      case "postBook":
+      case "cargoLetter":
+        return [...notes[id], [close]];
       case "watch":
         return ["Карманные часы", notes.watch[1], [option("Подобрать часы", () => {
           state.watch = true;
@@ -73,5 +132,5 @@ const Story = (() => {
     }
   }
 
-  return { opening, notes, visit, interact };
+  return { opening, notes, visit, interact, practice, letterArrived };
 })();

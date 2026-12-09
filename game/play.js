@@ -8,7 +8,7 @@
   const interaction = $("interaction");
   const keys = new Set();
   const storageKey = "on-my-way.elderbrook.v1";
-  const fresh = () => ({ x: -8, z: 7.6, yaw: .45, clock: 0, watch: false, entries: {}, cargo: null, seeds: null, unread: false });
+  const fresh = () => ({ x: -8, z: 7.6, yaw: .45, clock: 0, watch: false, entries: {}, cargo: null, cargoAt: 0, adaSource: null, seeds: null, speech: 0, unread: false });
   let state = fresh();
   let persistent = true;
   try {
@@ -103,7 +103,9 @@
   function note(id, text, quiet = false) {
     if (state.entries[id]) return;
     state.entries[id] = text;
+    if (Story.practice.has(id)) state.speech += 1;
     World.consequences(state);
+    World.showLetter(Story.letterArrived(state));
     sun.shadow.needsUpdate = true;
     needsRender = true;
     state.unread = true;
@@ -157,24 +159,30 @@
     $("journal-button").setAttribute("aria-expanded", "true");
   }
 
-  function interact() {
-    if (!nearest || journal.open || conversation.open) return;
-    const result = Story.interact(nearest.id, state, note);
-    if (!result) return;
-    const [speaker, speech, choices] = result;
+  function renderConversation([speaker, speech, choices]) {
     $("speaker").textContent = speaker;
-    Portraits.draw($("portrait"), nearest.id);
     $("speech").textContent = speech;
     $("choices").replaceChildren(...choices.map(choice => {
       const button = document.createElement("button");
       button.type = "button";
       button.textContent = choice.label;
       button.addEventListener("click", () => {
-        choice.run?.();
-        conversation.close();
+        const next = choice.run?.();
+        if (next) {
+          renderConversation(next);
+          $("choices").firstElementChild.focus();
+        } else conversation.close();
       });
       return button;
     }));
+  }
+
+  function interact() {
+    if (!nearest || journal.open || conversation.open) return;
+    const result = Story.interact(nearest.id, state, note);
+    if (!result) return;
+    Portraits.draw($("portrait"), nearest.id);
+    renderConversation(result);
     keys.clear();
     conversation.showModal();
   }
@@ -294,7 +302,9 @@
     nearest = null;
     let range = 2.25;
     for (const target of World.targets) {
-      if ((target.house && target.house !== activeHouse) || (target.id === "watch" && state.watch)) continue;
+      if (target.house && target.house !== activeHouse) continue;
+      if (target.id === "watch" && state.watch) continue;
+      if (target.id === "cargoLetter" && !Story.letterArrived(state)) continue;
       const distance = Math.hypot(state.x - target.x, state.z - target.z);
       if (distance < range) {
         nearest = target;
@@ -323,6 +333,7 @@
       const elapsed = Math.min((time - (lastWorldTick || time)) / 1000, .22);
       state.clock += elapsed;
       if (World.animate(state.clock, elapsed, state, paused)) sun.shadow.needsUpdate = true;
+      if (World.showLetter(Story.letterArrived(state))) sun.shadow.needsUpdate = true;
       if (state.clock - savedClock >= 10) dirty = true;
       const minute = Math.floor(minuteOfDay() / 4) * 4;
       if (minute !== lastLightMinute) {
