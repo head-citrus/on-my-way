@@ -659,13 +659,37 @@ const World = (() => {
     for (const side of [-1, 1]) box(shell, door + side * .82, .91, front, .15, 1.48, .17, "#6b5947", "wood");
     const lamp = new THREE.PointLight("#efbd80", 11, 5);
     lamp.position.set(-w * .27, 1.65, -d * .33);
-    shell.add(lamp);
+    group.add(lamp);
     box(shell, -w * .27, .47, -d / 2 + .29, .72, .62, .40, "#71553e", "wood");
     box(shell, -w * .27, .82, -d / 2 + .29, .10, .09, .11, "#d0a268");
     const localBounds = (x, z, width, depth, top) => new THREE.Box3(
       new Vector3(x - width / 2, .35, z - depth / 2),
       new Vector3(x + width / 2, top, z + depth / 2)
     );
+    const innerWalls = [];
+    for (const [axis, side] of [["x", -1], ["x", 1], ["z", -1], ["z", 1]]) {
+      const wall = new Group();
+      shell.add(wall);
+      const sideWall = axis === "x";
+      const dx = sideWall ? side * (w / 2 - .075) : 0;
+      const dz = sideWall ? 0 : side * (front - .08);
+      if (axis === "z" && side === 1) {
+        for (const wing of [-1, 1]) {
+          const width = w / 2 - .82 - wing * door;
+          box(wall, wing * w / 2 - wing * width / 2, 1.16, dz, width, 1.27, .096, "#a39683", wallFinish);
+        }
+      } else {
+        box(wall, dx, 1.16, dz, sideWall ? .096 : w - .12, 1.27, sideWall ? d - .16 : .096,
+          occupied ? "#ac977d" : "#96907d", wallFinish);
+        if (sideWall || occupied) {
+          windowAt(wall, sideWall ? dx - side * .066 : w * .16, 1.16,
+            sideWall ? d * .21 : dz - side * .062, sideWall ? -side * Math.PI / 2 : 0, style, occupied);
+        }
+      }
+      Surfaces.batch(wall);
+      wall.visible = false;
+      innerWalls.push({ wall, axis, side });
+    }
     const cover = [localBounds(0, 0, w + .45, d + .54, h + rise)];
     const fixtures = [];
     const steps = [];
@@ -682,7 +706,7 @@ const World = (() => {
       cover.push(localBounds(x, z, length + .35, depth + .35, 2.1));
     }
     const house = {
-      x, z, y, w, d, door, fixtures, steps, rooms: [], cover, exterior, shell, lamp, location, group, turn,
+      x, z, y, w, d, door, fixtures, steps, rooms: [], cover, exterior, shell, innerWalls, lamps: [lamp], location, group, turn,
       cos: Math.cos(turn), sin: Math.sin(turn)
     };
     // Footings follow the full footprint down to the downhill edge.
@@ -915,6 +939,13 @@ const World = (() => {
     box(chair, 0, .411, .0, .402, .062, .398, "#8e6e4d", "wood");
     for (let i = 0; i < 3; i++) box(chair, 0, .59 + i * .105, -.17, .35, .049, .045, "#846347", "wood");
     house.fixtures.push([x, z, .43, .43]);
+  }
+
+  function roomLight(house, x, y, z, intensity) {
+    const light = new THREE.PointLight("#ffcc8f", intensity, 5);
+    light.position.set(x, y, z);
+    house.lamps.push(light);
+    house.group.add(light);
   }
 
   function yardCrates(house, x, z) {
@@ -1187,6 +1218,20 @@ const World = (() => {
     chest(inn, .58, -3.13, .80);
     coverFloor(inn, 1.63, -2.43, 1.11, 1.52, "#827253");
     furniture(inn, 2.02, 1.09, 1.73, .94, "#80583a");
+    chairAt(inn, 2.11, 1.91, .08);
+    chairAt(inn, 3.08, .96, -Math.PI / 2);
+    chairAt(inn, -1.97, 1.56, .28);
+    chairAt(inn, -2.56, .65, Math.PI / 2);
+    furniture(inn, -3.27, 2.41, .68, 1.63, "#664c39");
+    for (const z of [1.32, 1.48, 1.70]) {
+      box(inn.group, -3.45, .47, z + .59, .08, .62, .14, "#594438", "wood");
+    }
+    prop(inn.group, { type: "mug", x: -3.22, y: .97, z: 2.73, house: inn });
+    prop(inn.group, { type: "mug", x: -3.27, y: .97, z: 2.51, house: inn, turn: 1.2 });
+    prop(inn.group, { type: "lamp", x: -3.22, y: .97, z: 1.79, house: inn, size: .88 });
+    roomLight(inn, -3.20, 1.47, 1.80, 11);
+    roomLight(inn, 3.04, 1.53, -3.07, 6);
+    prop(inn.group, { type: "pail", x: 3.33, y: .20, z: -1.12, house: inn, size: .81 });
     furniture(inn, -1.73, .8, 1.03, .86, "#996940");
     prop(inn.group, { id: "innBook", type: "innBook", x: -1.73, y: .97, z: .79, house: inn });
     coverFloor(inn, 0, 1.35, 1.55, 2.28, "#876c4d");
@@ -1245,6 +1290,12 @@ const World = (() => {
     chest(cottage, -1.40, -2.49, .96);
     cabinet(cottage, -2.54, -1.63, .51, 3);
     coverFloor(cottage, .27, -1.89, 1.28, 1.64, "#827456");
+    chairAt(cottage, -1.63, .97, -.18);
+    prop(cottage.group, { type: "mug", x: -1.65, y: .97, z: .28, house: cottage, turn: .39 });
+    furniture(cottage, .22, -2.54, .62, .46, "#725640");
+    prop(cottage.group, { type: "lamp", x: .23, y: .97, z: -2.56, house: cottage, size: .77 });
+    roomLight(cottage, .22, 1.47, -2.52, 7);
+    roomLight(cottage, 2.2, 1.21, .29, 8);
 
     const stove = new Group();
     stove.position.set(2.28, 0, .26);
@@ -1744,14 +1795,27 @@ const World = (() => {
       house.group.visible = active ? house === active : house.near;
       house.exterior.visible = house !== active;
       house.shell.visible = house === active;
-      house.lamp.visible = house === active;
+      for (const light of house.lamps) light.visible = house === active;
       house.foundation.visible = !active;
     }
   }
 
   function revealPlayer(camera, player) {
-    if (activeInterior) return false;
     let changed = false;
+    function frameRoom(house) {
+      const [x, z] = houseLocal(house, camera.x, camera.z);
+      for (const { wall, axis, side } of house.innerWalls) {
+        const far = side * (axis === "x" ? x : z) < -.6;
+        if (wall.visible !== far) {
+          wall.visible = far;
+          changed = true;
+        }
+      }
+    }
+    if (activeInterior) {
+      frameRoom(activeInterior);
+      return changed;
+    }
     function obscures(bounds) {
       sightline.direction.subVectors(sightEnd, sightline.origin).normalize();
       return bounds.some(bound => sightline.intersectBox(bound, sightHit)
@@ -1764,6 +1828,7 @@ const World = (() => {
       sightline.origin.set(cx, camera.y - house.y, cz);
       sightEnd.set(px, player.y + .88 - house.y, pz);
       const reveal = obscures(house.cover);
+      if (reveal) frameRoom(house);
       if (house.exterior.visible === reveal) {
         house.exterior.visible = !reveal;
         house.shell.visible = reveal;
