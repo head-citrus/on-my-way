@@ -22,7 +22,10 @@ const World = (() => {
 
   let chunkRange = "";
   let grassDensity = 1;
-  const bounds = { minX: -70, maxX: 70, minZ: -88, maxZ: 52 };
+  let sceneryLevel = 2;
+  const layout = 2;
+  const start = { x: -21.8, z: 17.45, yaw: .32 };
+  const bounds = { minX: -73, maxX: 73, minZ: -88, maxZ: 58 };
   const districts = [
     { id: "elderbrook", name: "Элдербрук", x: -9, z: 0, radius: 26 },
     { id: "moor", name: "Бринтонские торфяники", x: -22, z: -55, radius: 23 },
@@ -32,6 +35,10 @@ const World = (() => {
     { id: "orchard", name: "Старый сад", x: -8.7, z: -20.6, radius: 5.4 },
     { id: "watchHut", name: "Сторожка у переправы", x: 14.5, z: -40.05, radius: 5.1 },
     { id: "fieldHalt", name: "Привал у полей", x: 28.9, z: 24.7, radius: 5.45 },
+    { id: "southGate", name: "Южная застава", x: -22.4, z: 17.2, radius: 8.3 },
+    { id: "chalk", name: "Меловая выработка", x: 29.5, z: -24.0, radius: 10.1 },
+    { id: "railCut", name: "Сигнальный пост", x: 37.3, z: -28.15, radius: 6.4 },
+    { id: "willowBank", name: "Ивовый берег", x: -2.0, z: 25.8, radius: 7 },
   ];
   const stopAt = (x, z) => stops.find(place => Math.hypot(x - place.x, z - place.z) < place.radius);
   const zones = [];
@@ -40,6 +47,10 @@ const World = (() => {
   let activeInterior;
   let millSails;
   let millView;
+  let repairedFence;
+  let railLamp;
+  const sightDirection = new Vector3();
+  const foliageWind = { value: 0 };
   const sightline = new THREE.Ray();
   const sightEnd = new Vector3();
   const sightHit = new Vector3();
@@ -52,16 +63,21 @@ const World = (() => {
     return Math.sqrt(squared);
   };
   const flow = { value: 0 };
+  const waterDetail = { value: 1 };
   const waterMaterial = new MeshStandardMaterial({
     vertexColors: true, roughness: .36, metalness: .03, side: THREE.DoubleSide
   });
   waterMaterial.onBeforeCompile = shader => {
     shader.uniforms.flow = flow;
-    shader.vertexShader = "varying vec2 riverPosition;\n" + shader.vertexShader.replace(
-      "#include <begin_vertex>", "#include <begin_vertex>\nriverPosition = position.xz;");
+    shader.uniforms.waterDetail = waterDetail;
+    shader.vertexShader = "attribute float channelOffset; varying vec2 riverPosition; varying float acrossStream;\n"
+      + shader.vertexShader.replace("#include <begin_vertex>",
+        "#include <begin_vertex>\nriverPosition = position.xz; acrossStream = channelOffset;");
     shader.fragmentShader = `
       varying vec2 riverPosition;
+      varying float acrossStream;
       uniform float flow;
+      uniform float waterDetail;
       float currentHash(vec2 q) { return fract(sin(dot(q, vec2(321.7, 67.1))) * 17263.31); }
       float currentNoise(vec2 q) {
         vec2 i = floor(q), f = fract(q);
@@ -72,9 +88,11 @@ const World = (() => {
     ` + shader.fragmentShader.replace("#include <color_fragment>", `
       #include <color_fragment>
       vec2 p = riverPosition;
-      float center = 7.3 + sin(p.y * 0.135) * 2.15 + sin(p.y * 0.055) * 1.1;
-      float edge = smoothstep(2.18, 3.64, abs(p.x - center));
-      float channel = p.x - center;
+      float channel = acrossStream;
+      float edge = smoothstep(2.18, 3.64, abs(channel));
+      if (waterDetail < 0.5) {
+        diffuseColor.rgb *= 0.92 + 0.09 * sin(p.y * 0.82 - flow * 0.19 + channel * 0.68);
+      } else {
       vec2 drift = vec2(channel * 1.24, p.y * 0.61 - flow * 0.56);
       float silk = currentNoise(drift + vec2(currentNoise(drift * 0.55) * 0.85,0.0));
       float crossRipples = currentNoise(vec2(p.x * 0.9 + flow * 0.18, p.y * 2.8 - flow * 0.31));
@@ -85,6 +103,12 @@ const World = (() => {
       diffuseColor.rgb += (ribbon * 0.066 + smoothstep(.76, .96, fine) * 0.038
         + edge * smoothstep(.57,.84,wash) * 0.036)
         * vec3(0.84, 0.97, 1.0);
+        if (waterDetail > 1.5) {
+          float glint = currentNoise(vec2(channel * 4.1 + silk * 2.1, p.y * 11.5 - flow * 1.2));
+          float reflection = 1.0 - clamp(abs(normalize(vViewPosition).y), 0.0, 1.0);
+          diffuseColor.rgb += smoothstep(.72,.93,glint) * (.034 + reflection * .08) * vec3(.79,.91,1.0);
+        }
+      }
     `);
   };
   const cargo = new Group();
@@ -116,9 +140,19 @@ const World = (() => {
     const canopy = material(color).clone();
     canopy.onBeforeCompile = shader => {
       shader.uniforms.foliageFocus = foliageFocus;
-      shader.vertexShader = "varying vec3 leafInView;\n" + shader.vertexShader.replace(
-        "#include <project_vertex>", "#include <project_vertex>\nleafInView = mvPosition.xyz;"
-      );
+      shader.uniforms.foliageWind = foliageWind;
+      shader.uniforms.windTime = flow;
+      shader.vertexShader = "varying vec3 leafInView; uniform float foliageWind; uniform float windTime;\n"
+        + shader.vertexShader.replace("#include <begin_vertex>", `
+          #include <begin_vertex>
+          #ifdef USE_INSTANCING
+          float phase = windTime * 1.48 + dot(instanceMatrix[3].xz, vec2(.37,.28));
+          transformed.x += sin(phase + position.y * 1.8) * foliageWind * 0.045;
+          transformed.z += cos(phase * .82) * foliageWind * 0.028;
+          #endif
+        `).replace(
+          "#include <project_vertex>", "#include <project_vertex>\nleafInView = mvPosition.xyz;"
+        );
       shader.fragmentShader = "varying vec3 leafInView;\nuniform vec3 foliageFocus;\n"
         + shader.fragmentShader.replace("#include <clipping_planes_fragment>", `
           #include <clipping_planes_fragment>
@@ -194,10 +228,13 @@ const World = (() => {
     }
   }
 
-  const river = z => 7.3 + Math.sin(z * .135) * 2.15 + Math.sin(z * .055) * 1.1;
+  const river = z => 7.3 + Math.sin(z * .135) * 2.15 + Math.sin(z * .055) * 1.1
+    + Math.sin((z + 11) * .096) * 3.8 * THREE.MathUtils.smoothstep(Math.abs(z - 4), 10, 28);
+  const railway = Array.from({ length: 67 }, (_, i) => [13.5 + i * .65, -26.92 - Math.sin(i * .046) * 3.13]);
   const bridges = [
     { id: "bridge", name: "Мост через Уинн", x1: 1.5, x2: 11.6, z: -2.7, width: 1.26 },
-    { id: "northBridge", name: "Северная переправа", x1: river(-43) - 5.2, x2: river(-43) + 5.2, z: -43, width: 1.34 }
+    { id: "northBridge", name: "Северная переправа", x1: river(-43) - 5.2, x2: river(-43) + 5.2, z: -43, width: 1.34 },
+    { id: "southBridge", name: "Ивовая кладка", x1: river(30.4) - 5.7, x2: river(30.4) + 5.7, z: 30.4, width: 1.07 }
   ];
   const bridgeDistance = (span, x) => Math.min(x - span.x1, span.x2 - x);
   const crossing = (x, z) => bridges.find(span => Math.abs(z - span.z) < span.width && bridgeDistance(span, x) >= 0);
@@ -226,7 +263,10 @@ const World = (() => {
       + hill(x, z, 22, 18, 188, 1.8) + hill(x, z, -25, 16, 110, 1.45)
       + hill(x, z, -41, -48, 430, 6.7) + hill(x, z, -48, -74, 320, 8.5)
       + hill(x, z, 47, 24, 470, 5.5) + hill(x, z, 44, -37, 570, 6.1)
-      + hill(x, z, 56, -67, 490, 10.1) + hill(x, z, -50, 37, 450, 4.8);
+      + hill(x, z, 56, -67, 490, 10.1) + hill(x, z, -50, 37, 450, 4.8)
+      + hill(x, z, -29, 22, 152, 5.3) + hill(x, z, -36, 1, 202, 5.5)
+      + hill(x, z, 30, -20, 128, 7.4) - hill(x, z, 30.1, -24, 29, 4.9)
+      + hill(x, z, 15, 41, 98, 3.3) + hill(x, z, 55, 34, 120, 4.8);
     return (edge - 1) * 1.4 + (relief + .14 * Math.sin(x * .5) * Math.sin(z * .38)) * edge - hollowDepth(x, z) * .29;
   }
 
@@ -267,6 +307,19 @@ const World = (() => {
       const [px, pz] = houseLocal(h, x, z);
       return Math.abs(px) < h.w / 2 - .14 && Math.abs(pz) < h.d / 2 - .03;
     });
+  }
+
+  function canReachInside(house, x, z, target) {
+    const [px, pz] = houseLocal(house, x, z);
+    const [tx, tz] = houseLocal(house, target.x, target.z);
+    const steps = Math.ceil(Math.hypot(tx - px, tz - pz) / .096);
+    for (let i = 1; i < steps; i++) {
+      const along = i / steps;
+      const sx = THREE.MathUtils.lerp(px, tx, along);
+      const sz = THREE.MathUtils.lerp(pz, tz, along);
+      if (house.partitions.some(([x, z, w, d]) => Math.abs(sx - x) <= w / 2 && Math.abs(sz - z) <= d / 2)) return false;
+    }
+    return true;
   }
 
   function walkable(x, z, radius = .22) {
@@ -377,6 +430,7 @@ const World = (() => {
     const moss = new Color("#78815a");
     const meadow = new Color("#a8a679");
     const mud = new Color("#877963");
+    const chalkColor = new Color("#b7ad93");
     const peatColor = new Color("#766756");
     const fieldColor = new Color("#a79268");
     const yardColor = new Color("#796b57");
@@ -399,6 +453,8 @@ const World = (() => {
       const yards = Math.max(worn(x, z, -23.2, -50.7, 7.8, 4.7),
         worn(x, z, -15.1, 3.75, 4.4, 3.5), worn(x, z, 46, 23.2, 6.2, 4.7));
       shade.lerp(yardColor, yards * (.53 + .15 * Math.cos(x * 2.8 - z * 1.6)));
+      const chalk = Math.exp(-((x - 30.1) ** 2 / 55 + (z + 24.4) ** 2 / 77));
+      shade.lerp(chalkColor, chalk * (.54 + .25 * Math.sin(x * 3.4 - z * .61)));
       shade.lerp(wetPeat, hollowDepth(x, z) * .89);
       colors.push(shade.r, shade.g, shade.b);
     }
@@ -421,6 +477,12 @@ const World = (() => {
     [[[bridges[1].x2,-43], [18,-43], [27,-42], [38,-37], [51,-44], [66,-55]], 1.1, .075, "#b7a481"],
     [[[42,16], [36,7], [32,-4], [35,-15], [38,-37]], .83, .076, "#b6a183"],
     [[[-26,-47], [-35,-42], [-43,-31], [-53,-22], [-65,-5]], .74, .079, "#9d9277"],
+    [[[-39,32],[-28,23],[-22,17.4],[-21,12],[-18.7,8],[-14.8,5.1],[-9,6.6]], 1.22, .09, "#b8a387"],
+    [[[-22,17.4],[-15,18.3],[-11.3,23.2],[-5.2,27.3],[bridges[2].x1,30.4]], .83, .092, "#ae9e79"],
+    [[[bridges[2].x2,30.4],[14,31.0],[20.2,29],[25.5,26.8],[29,24.7],[36,20]], .93, .092, "#b6a782"],
+    [[[-21,12],[-25.8,6],[-26.5,-4],[-23,-13],[-17,-19],[-9,-21],[-8,-29]], .81, .10, "#9b9278"],
+    [[[25.3,-9],[31,-13.7],[34.3,-19.9],[31.9,-25.5],[31,-33],[38,-37]], .85, .095, "#b7ae91"],
+    [[[37.3,-28.15],[34.3,-25.7],[23.5,-23.9],[19,-24.9],[12.1,-28.6]], .78, .096, "#a9a185"],
   ];
   const groundMaterial = new MeshStandardMaterial({ vertexColors: true, map: Surfaces.texture("grass") });
   const roadMaterial = new MeshStandardMaterial({
@@ -463,13 +525,15 @@ const World = (() => {
     const positions = [];
     const indices = [];
     const colors = [];
-    const deep = new Color("#41656a");
+    const channelOffsets = [];
+    const deep = new Color("#3d6267");
     const shallow = new Color("#879786");
     for (let i = 0; i <= 32; i++) {
       const z = z0 + i * chunkSize / 32;
       for (let j = 0; j <= 6; j++) {
         const x = THREE.MathUtils.clamp(river(z) + (j - 3) * 1.19, x0, x0 + chunkSize);
         positions.push(x, -.48, z);
+        channelOffsets.push(x - river(z));
         const color = deep.clone().lerp(shallow, Math.abs(j - 3) / 4);
         colors.push(color.r, color.g, color.b);
         const a = i * 7 + j;
@@ -481,6 +545,7 @@ const World = (() => {
     shape.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
     shape.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
     shape.computeVertexNormals();
+    shape.setAttribute("channelOffset", new THREE.Float32BufferAttribute(channelOffsets, 1));
     const stream = new Mesh(shape, waterMaterial);
     stream.receiveShadow = true;
     stream.userData.chunkGeometry = true;
@@ -706,7 +771,7 @@ const World = (() => {
       cover.push(localBounds(x, z, length + .35, depth + .35, 2.1));
     }
     const house = {
-      x, z, y, w, d, door, fixtures, steps, rooms: [], cover, exterior, shell, innerWalls, lamps: [lamp], location, group, turn,
+      x, z, y, w, d, door, fixtures, partitions: [], steps, rooms: [], cover, exterior, shell, innerWalls, lamps: [lamp], location, group, turn,
       cos: Math.cos(turn), sin: Math.sin(turn)
     };
     // Footings follow the full footprint down to the downhill edge.
@@ -846,13 +911,13 @@ const World = (() => {
     return target;
   }
 
-  function prop(parent, { id, type, x, y, z, house, turn = 0, size = 1, collect = false }) {
+  function prop(parent, { id, type, x, y, z, house, label, turn = 0, size = 1, collect = false }) {
     const model = Things.model(type);
     model.position.set(x, y, z);
     model.rotation.y = turn;
     model.scale.setScalar(size);
     parent.add(model);
-    if (id) inspectTarget(id, Things.name(type), model, house, x, z, y + .13 * size, collect);
+    if (id) inspectTarget(id, label ?? Things.name(type), model, house, x, z, y + .13 * size, collect);
   }
 
   function furniture(house, x, z, w, d, color) {
@@ -894,7 +959,7 @@ const World = (() => {
     const group = new Group();
     house.group.add(group);
     const depth = .17;
-    const halfDoor = .66;
+    const halfDoor = .76;
     const put = (along, y, width, height, thick, color, surface) => axis === "x"
       ? box(group, along, y, at, width, height, thick, color, surface)
       : box(group, at, y, along, thick, height, width, color, surface);
@@ -906,7 +971,9 @@ const World = (() => {
       put(center, .73, width, 1.07, depth, "#b2a18a", "brick");
       put(center, .42, width + .016, .43, depth + .033, "#80664e", "wood");
       put(center, 1.286, width + .027, .087, depth + .05, "#8f7358", "wood");
-      house.fixtures.push(axis === "x" ? [center, at, width, depth] : [at, center, depth, width]);
+      const bounds = axis === "x" ? [center, at, width, depth] : [at, center, depth, width];
+      house.fixtures.push(bounds);
+      house.partitions.push(bounds);
       for (let x = left + .22; x < right - .1; x += .43) {
         put(x, .456, .029, .46, depth + .045, "#684f3e");
       }
@@ -1018,16 +1085,32 @@ const World = (() => {
 
   function tree(x, z, size, autumn = false, details = decorations, collisions = obstacles) {
     const y = ground(x, z);
-    const palette = autumn ? ["#987048", "#aa8753", "#baa263"] : ["#53644a", "#697650", "#8b8b59"];
-    scatter(trunkShape, "#7c6850", x, y + size * .61, z, size * .13, size * 1.22, size * .13, 0, details);
+    const palette = autumn ? ["#806448", "#947a53", "#a48c56"] : ["#465746", "#5b694d", "#73805a"];
+    scatter(trunkShape, "#675946", x, y + size * .67, z, size * .12, size * 1.34, size * .12, 0, details);
+    const lean = Math.sin(x * 11.9 - z * 7.3) * .38;
+    const stretch = .82 + .25 * Math.sin(x * .51 + z);
     for (let i = 0; i < 7; i++) {
       const angle = i * 2.4;
-      const dx = i ? Math.cos(angle) * size * (.25 + random() * .28) : 0;
+      const dx = i ? Math.cos(angle) * size * (.28 + random() * .38) : 0;
       const dz = i ? Math.sin(angle) * size * (.28 + random() * .22) : 0;
-      scatter(crownShape, palette[i % palette.length], x + dx, y + size * (i ? 1.21 + random() * .30 : 1.68), z + dz,
-        size * (.57 + random() * .16), size * (.66 + random() * .3), size * .65, random() * 6, details);
+      scatter(crownShape, palette[i % palette.length], x + dx + size * lean,
+        y + size * (i ? 1.12 + random() * .48 : 1.61), z + dz,
+        size * (.45 + random() * .22), size * (.52 + random() * .26) * stretch, size * .58, random() * 6, details);
     }
     collisions.push({ x, z, radius: size * .14 });
+  }
+
+  function willow(x, z, size, decoration) {
+    const y = ground(x, z);
+    scatter(trunkShape, "#675946", x, y + size * .61, z, size * .17, size * 1.22, size * .17, 0, decoration);
+    for (let i = 0; i < 10; i++) {
+      const angle = i * 2.4 + x;
+      const reach = i === 0 ? 0 : .49 + .19 * Math.sin(i * .33);
+      scatter(crownShape, ["#465746", "#5b694d", "#73805a"][i % 3],
+        x + Math.cos(angle) * size * reach, y + size * (i === 0 ? 1.48 : 1.10 + .14 * Math.sin(i * 5)),
+        z + Math.sin(angle) * size * reach, size * .41, size * (i === 0 ? .50 : .69), size * .36, angle, decoration);
+    }
+    obstacles.push({ x, z, radius: size * .16 });
   }
 
   function hedges(x, z, length, axis) {
@@ -1082,6 +1165,33 @@ const World = (() => {
       obstacles.push({ x: px, z: pz, radius: .30 });
     }
     return group;
+  }
+
+  function dryingNet(parent, x, z) {
+    const net = new Group();
+    net.position.set(x, ground(x, z), z);
+    net.rotation.y = .34;
+    parent.add(net);
+    for (const [px, height] of [[-.94, 1.48], [.94, 1.24]]) {
+      box(net, px, height / 2, 0, .076, height, .079, "#685440", "wood");
+    }
+    const threads = [];
+    const point = (column, row) => {
+      const t = column / 16;
+      const sag = Math.sin(t * Math.PI);
+      return [t * 1.88 - .94, 1.40 - t * .24 - sag * .21 - row * (.065 + sag * .025),
+        sag * .08 + Math.sin(column * .8 + row * .49) * .028 * row];
+    };
+    for (let column = 0; column <= 16; column++) {
+      const rows = 5 + Math.round(3 * Math.sin(column * Math.PI / 16));
+      for (let row = 0; row < rows; row++) {
+        if (column < 16) threads.push(...point(column, row), ...point(column + 1, row));
+        if (row) threads.push(...point(column, row - 1), ...point(column, row));
+      }
+    }
+    const weave = new THREE.BufferGeometry();
+    weave.setAttribute("position", new THREE.Float32BufferAttribute(threads, 3));
+    net.add(new THREE.LineSegments(weave, new THREE.LineBasicMaterial({ color: "#857761" })));
   }
 
   function roadsideStops() {
@@ -1761,15 +1871,156 @@ const World = (() => {
     flushDecorations(fields, cropDetails);
   }
 
+  function newValleyStops() {
+    const groups = new Map(stops.slice(3).map(place => {
+      const group = new Group();
+      group.name = place.id;
+      outdoors.add(group);
+      zones.push({ ...place, group });
+      return [place.id, group];
+    }));
+    const masonry = new Map();
+    const gate = groups.get("southGate");
+    for (let i = 0; i < 38; i++) {
+      if (i > 12 && i < 18 || i === 27) continue;
+      const x = -30.4 + i * .53, z = 13.45 + Math.sin(i * .15) * 1.15;
+      const y = ground(x, z);
+      for (let j = 0; j < (i % 5 === 2 ? 2 : 3); j++) {
+        scatter(stoneShape, j % 2 ? "#998f79" : "#776e60", x + Math.sin(i + j) * .09,
+          y + .17 + j * .23, z, .49, .37 - j * .055, .39, i * .58 + j, masonry);
+      }
+      obstacles.push({ x, z, radius: .26 });
+    }
+    for (const [x, z, size] of [[-25,18.4,2.7],[-24.5,15.6,2.2],[-29,11.3,2.65],[-16.1,14.4,2.6],[-15,20.8,2.45],[-19.0,12.85,1.8]]) {
+      tree(x, z, size, true, masonry);
+    }
+    flushDecorations(gate, masonry);
+    const threshold = new Group();
+    threshold.position.set(-22.8, ground(-22.8, 15.1), 15.1);
+    threshold.rotation.y = .32;
+    gate.add(threshold);
+    for (const x of [-1.44, 1.44]) {
+      box(threshold, x, .65, 0, .63, 1.47, .57, "#91866e", "brick");
+      box(threshold, x, 1.42, 0, .76, .13, .70, "#746b5c", "brick");
+    }
+    box(threshold, -1.05, .73, .04, .068, 1.05, .15, "#695245", "wood").rotation.z = -.18;
+    observePlace("southGate", "Южная застава", undefined, -22.32, 16.8, ground(-22.32, 16.8) + .47);
+    Surfaces.batch(threshold);
+    const roadside = new Group();
+    roadside.userData.minDetail = 2;
+    gate.add(roadside);
+    for (const [x, z, turn] of [[-25.3,17.92,.1],[-20.0,15.2,.39],[-17.18,20.8,-.25],[-25.2,21.5,1.05]]) {
+      yardProp(roadside, "sack", x, z, { size: .96, turn });
+      yardProp(roadside, "crate", x + .56, z - .43, { size: .75, turn: turn + .2 });
+    }
+
+    const east = groups.get("chalk");
+    const chalk = new Map();
+    for (let i = 0; i < 54; i++) {
+      const a = .22 + i * .063;
+      const x = 28.9 + Math.cos(a) * (4.8 + random() * 1.90);
+      const z = -23.6 + Math.sin(a) * (4.05 + random() * 1.9);
+      let y = ground(x, z);
+      const scale = .42 + random() * .95;
+      if (roadAt(x, z)) continue;
+      for (let j = 0; j < (i % 3 ? 2 : 3); j++) {
+        scatter(stoneShape, ["#b5ab91", "#d0c0a3", "#a29881"][(i + j) % 3],
+          x + Math.sin(i) * j * .17, y + scale * (.19 + j * .31), z,
+          scale * 1.24, scale * (.41 - j * .03), scale * .74, a + .15 * j, chalk);
+      }
+      if (scale > .82) obstacles.push({ x, z, radius: scale * .35 });
+    }
+    const quarryTable = workbench(east, 28.7, -25.45, .34, 1.57, "#80725c");
+    yardProp(east, "lamp", 28.67, -25.41, { y: quarryTable.position.y + .83, turn: .18 });
+    yardProp(east, "crate", 27.1, -25.65, { collision: .30, turn: -.18 });
+    observePlace("chalk", "Меловая выработка", undefined, 29.8, -24.4, ground(29.8,-24.4) + .57);
+    flushDecorations(east, chalk);
+
+    const rail = groups.get("railCut");
+    for (const [i, [x, z]] of railway.entries()) {
+      const y = ground(x, z);
+      box(rail, x, y + .028, z, .24, .12, 1.69, i % 4 ? "#5d5145" : "#77664e", "wood");
+      if (i === railway.length - 1) continue;
+      const [nextX, nextZ] = railway[i + 1];
+      for (const offset of [-.50, .50]) {
+        const y1 = ground(x, z + offset);
+        const y2 = ground(nextX, nextZ + offset);
+        const track = box(rail, (x + nextX) / 2, (y1 + y2) / 2 + .12, (z + nextZ) / 2 + offset,
+          .695, .057, .065, "#555d56");
+        track.rotation.z = Math.atan2(y2 - y1, .65);
+        track.rotation.y = -Math.atan2(nextZ - z, .65);
+      }
+    }
+    Surfaces.batch(rail);
+    const signals = building(39.1, -31.4, 4.0, 3.6, "#a68d76", "#565d56", "", "Сигнальная будка", -.33,
+      { style: "post", h: 2.45, slope: .26, door: .12 });
+    furniture(signals, -1.02, -.63, 1.0, .52, "#786459");
+    prop(signals.group, { type: "lamp", x: -.79, y: .97, z: -.64, house: signals });
+    prop(signals.group, { id: "railMemo", type: "letter", label: "Записка путейца", x: -1.16, y: .97, z: -.67,
+      house: signals, turn: .39 });
+    observePlace("railCut", "Сигнальный пост", undefined, 37.6, -27.7, ground(37.6,-27.7) + .35);
+    const marker = new Group();
+    marker.position.set(33.8, ground(33.8, -24.9), -24.9);
+    rail.add(marker);
+    box(marker, 0, .54, 0, .09, 1.09, .09, "#584f43", "wood");
+    prop(marker, { type: "lamp", x: 0, y: 1.02, z: 0, size: .95 });
+    railLamp = new Group();
+    const red = new THREE.MeshBasicMaterial({ color: "#e4a661" });
+    const pane = new Mesh(new THREE.SphereGeometry(.062, 10, 7), red);
+    pane.position.y = 1.215;
+    railLamp.add(pane);
+    const light = new THREE.PointLight("#ef9e55", 10, 3.4);
+    light.position.y = 1.21;
+    railLamp.add(light);
+    marker.add(railLamp);
+    person("ruth", 38.05, -27.3, "Поговорить с Рут", -.6, [39.0, -26.0], rail);
+
+    const bank = groups.get("willowBank");
+    const brush = new Map();
+    for (const [x, z, scale] of [[-6.1,23.1,2.78],[-3.9,24.5,2.28],[-1.95,29.3,2.12],[-4.7,28.75,2.61],[-7.6,26.2,2.34],[-2.9,21.5,2.30]]) {
+      willow(x, z, scale, brush);
+    }
+    for (let i = 0; i < 49; i++) {
+      const x = -7.5 + random() * 7.0;
+      const z = 23.7 + random() * 7.4;
+      if (roadAt(x, z)) continue;
+      scatter(grass, i % 2 ? "#83875b" : "#9b996d", x, ground(x, z) + .34, z, .094, .68, .091, i, brush);
+    }
+    flushDecorations(bank, brush);
+    const bench = workbench(bank, -2.6, 25.13, -.28, 1.22, "#69604a");
+    yardProp(bank, "knife", -2.53, 25.12, { id: "boatKnife", y: bench.position.y + .815, collect: true, turn: .42 });
+    yardProp(bank, "pail", -1.66, 26.65, { collision: .20, turn: .07 });
+    dryingNet(bank, -1.04, 24.36);
+    observePlace("willowBank", "Ивовый берег", undefined, -3.1, 26.85, ground(-3.1, 26.85) + .26);
+    const littleShed = building(-12.2, -22.6, 4.3, 3.7, "#867767", "#655b4e", "", "Садовый домик", .37,
+      { style: "cottage", h: 2.14, slope: .36, door: -.25 });
+    cabinet(littleShed, -1.62, -.82, .60, 2);
+    furniture(littleShed, 1.16, -.89, 1.10, .63, "#76634a");
+    yardProp(outdoors, "sack", -13.1, -19.58, { collision: .24, turn: -.48 });
+    person("beth", -7.26, -18.9, "Поговорить с Бет", -.42, [-11.4, -18.4]);
+    const repairs = new Group();
+    repairs.visible = false;
+    outdoors.add(repairs);
+    repairedFence = repairs;
+    for (let i = 0; i < 4; i++) {
+      const x = 43.1 + (i % 2) * 1.1;
+      const z = 27.9 + Math.floor(i / 2) * .23;
+      const y = ground(x, z);
+      box(repairs, x, y + .39, z, 1.32, .088, .09, i % 3 ? "#957851" : "#ad9470", "wood")
+        .rotation.y = -.18;
+    }
+  }
+
   paths();
   bridges.forEach(bridge);
   dressVillage();
-  const player = person("player", -8, 7.6, null, Math.PI);
+  const player = person("player", start.x, start.z, null, Math.PI);
   person("ada", -10.2, 4.95, "Поговорить с Адой", .6, [-12.4, 4.65]);
   person("tom", .1, 6.6, "Поговорить с Томом", -.9, [2.4, 5.5]);
   person("nell", -16.65, -2.98, "Поговорить с Нелл", .29, [-16.75, -4.9]);
   buildOutlyingDistricts();
   roadsideStops();
+  newValleyStops();
   for (const material of [groundMaterial, roadMaterial]) maskRoomFloors(material);
   for (const house of houses) {
     for (const group of [house.group, house.exterior, house.shell, house.foundation]) Surfaces.batch(group);
@@ -1801,11 +2052,13 @@ const World = (() => {
   }
 
   function revealPlayer(camera, player) {
+    camera.getWorldDirection(sightDirection);
     let changed = false;
-    function frameRoom(house) {
-      const [x, z] = houseLocal(house, camera.x, camera.z);
+    function frameRoom(house, outside = false) {
+      const dx = house.cos * sightDirection.x - house.sin * sightDirection.z;
+      const dz = house.sin * sightDirection.x + house.cos * sightDirection.z;
       for (const { wall, axis, side } of house.innerWalls) {
-        const far = side * (axis === "x" ? x : z) < -.6;
+        const far = !outside && side * (axis === "x" ? dx : dz) > .12;
         if (wall.visible !== far) {
           wall.visible = far;
           changed = true;
@@ -1817,28 +2070,33 @@ const World = (() => {
       return changed;
     }
     function obscures(bounds) {
-      sightline.direction.subVectors(sightEnd, sightline.origin).normalize();
+      sightline.origin.copy(sightEnd).addScaledVector(sightline.direction, -51);
       return bounds.some(bound => sightline.intersectBox(bound, sightHit)
-        && sightline.origin.distanceToSquared(sightHit) < sightline.origin.distanceToSquared(sightEnd));
+        && sightline.origin.distanceToSquared(sightHit) < 51 ** 2);
     }
     for (const house of houses) {
       if (!house.group.visible) continue;
-      const [cx, cz] = houseLocal(house, camera.x, camera.z);
       const [px, pz] = houseLocal(house, player.x, player.z);
-      sightline.origin.set(cx, camera.y - house.y, cz);
-      sightEnd.set(px, player.y + .88 - house.y, pz);
-      const reveal = obscures(house.cover);
-      if (reveal) frameRoom(house);
+      sightline.direction.set(house.cos * sightDirection.x - house.sin * sightDirection.z, sightDirection.y,
+        house.sin * sightDirection.x + house.cos * sightDirection.z);
+      sightEnd.set(px, player.y + .87 - house.y, pz);
+      let reveal = obscures(house.cover);
+      if (!reveal) {
+        sightEnd.y += .55;
+        reveal = obscures(house.cover);
+      }
+      if (reveal) frameRoom(house, true);
       if (house.exterior.visible === reveal) {
         house.exterior.visible = !reveal;
         house.shell.visible = reveal;
+        house.foundation.visible = !reveal;
         changed = true;
       }
     }
     if (millSails.parent.parent.visible) {
-      sightline.origin.copy(camera);
+      sightline.direction.copy(sightDirection);
       sightEnd.copy(player);
-      sightEnd.y += .88;
+      sightEnd.y += .87;
       const reveal = obscures([millSight]);
       if (millSails.visible === reveal) {
         for (const mesh of millView) mesh.visible = !reveal;
@@ -1854,8 +2112,10 @@ const World = (() => {
     cargoCover.visible = state.cargo === "toldTom";
     seedSacks.visible = Boolean(state.seeds);
     for (const target of collectibleProps) {
-      target.model.visible = !state.items.includes(target.id);
+      target.model.visible = !Things.taken(target.id, state);
     }
+    repairedFence.visible = Boolean(state.entries.hammerReturned);
+    railLamp.visible = Boolean(state.entries.railWarned);
     const [sx, sz] = state.seeds === "seedsHill" ? [-18.95, -2.05]
       : state.seeds === "seedsOrchard" ? [-8.44, -18.45] : [-15.25, -5.9];
     seedSacks.position.set(sx, ground(sx, sz), sz);
@@ -1867,6 +2127,20 @@ const World = (() => {
     figure.body.rotation.y = Math.atan2(x - target.x, z - target.z);
     Figures.pose(figure, 0);
     if (figure.load) figure.load.visible = false;
+  }
+
+  function gestureResident(id, phase) {
+    const figure = residents.find(person => person.target.id === id);
+    if (!figure) return;
+    if (phase === null) {
+      figure.head.rotation.set(0, 0, 0);
+      Figures.pose(figure, 0);
+      return;
+    }
+    const gesture = Math.sin(Math.PI * Math.min(1, phase / .92));
+    figure.head.rotation.x = Math.sin(phase * 9.0) * gesture * .10;
+    figure.head.rotation.z = gesture * .048;
+    figure.arms[1].rotation.x = -gesture * .40;
   }
 
   function animate(clock, dt, state, paused) {
@@ -1962,10 +2236,14 @@ const World = (() => {
     });
   }
 
-  function setSceneryDensity(density) {
+  function setSceneryDensity(density, level) {
     grassDensity = density;
+    sceneryLevel = level;
+    waterDetail.value = level >= 3 ? 2 : level > 0 ? 1 : 0;
+    foliageWind.value = level === 3 ? 1 : level === 2 ? .46 : 0;
     outdoors.traverse(mesh => {
       const count = mesh.userData.fullCount;
+      if (mesh.userData.minDetail) mesh.visible = sceneryLevel >= mesh.userData.minDetail;
       if (count) {
         mesh.count = Math.max(1, Math.round(count * density));
         mesh.boundingSphere = null;
@@ -1980,5 +2258,5 @@ const World = (() => {
   }
 
   return { scene, player, targets, height, walkable, insideHouse, interiors, bridgeside, consequences,
-    streamAround, animate, faceResident, showLetter, revealPlayer, restorePosition, riverDistance, roomAt, captureResidents, setFoliageFocus, ground, river, roads, houses, housePoint, dockside, bounds, districts, district, stops, stopAt, bridges, crossing, stepSurface, landmarks, setSceneryDensity };
+    streamAround, animate, faceResident, showLetter, revealPlayer, restorePosition, riverDistance, roomAt, captureResidents, setFoliageFocus, ground, river, roads, railway, houses, housePoint, dockside, bounds, districts, district, stops, stopAt, bridges, crossing, stepSurface, landmarks, setSceneryDensity, layout, start, canReachInside, gestureResident };
 })();

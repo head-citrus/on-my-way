@@ -13,6 +13,8 @@ const Figures = (() => {
     mara: { coat: "#6c565b", seam: "#4b4049", scarf: "#9a9186", skin: "#c69d86", hair: "#362f2b", hat: "#586574", pants: "#484745", cut: "hood", braid: true, robe: true },
     ivy: { coat: "#6c6050", seam: "#524537", scarf: "#996b4e", skin: "#bd9276", hair: "#594338", hat: "#787c62", pants: "#514b42", cut: "hood", broad: true },
     will: { coat: "#917954", seam: "#5d5141", scarf: "#b1a181", skin: "#ca9b7a", hair: "#724c31", hat: "#6d614e", pants: "#474c43", cut: "cap", sleeves: "#666c57" },
+    beth: { coat: "#605f46", seam: "#454633", scarf: "#a26148", skin: "#bd8d6a", hair: "#844b33", pants: "#4b5040", cut: "none", braid: true, robe: true, apron: true },
+    ruth: { coat: "#48525a", seam: "#303b42", scarf: "#6d8491", skin: "#bc9a79", hair: "#40342c", hat: "#453f39", pants: "#3d494a", cut: "cap", badge: true },
     elias: { coat: "#6b5b4b", seam: "#494333", scarf: "#b4a38c", skin: "#8d6048", hair: "#362a24", hat: "#756653", pants: "#4b4740", cut: "cap", beard: true, sleeves: "#a89a83" }
   };
 
@@ -20,6 +22,9 @@ const Figures = (() => {
     const p = profiles[id];
     const body = new THREE.Group();
     const width = p.broad ? 1.13 : 1;
+    const head = new THREE.Group();
+    head.position.y = 1.25;
+    body.add(head);
     const legs = [];
     const arms = [];
     function shape(parent, geometry, color, x, y, z, w, h, d) {
@@ -36,13 +41,13 @@ const Figures = (() => {
     const hem = shape(body, torsoForm, p.coat, 0, p.robe ? .59 : .66, 0, p.robe ? .29 : .25, p.robe ? .36 : .25, .199);
     hem.rotation.z = Math.PI;
     shape(body, limbForm, p.skin, 0, 1.255, .018, .075, .14, .075);
-    shape(body, headForm, p.skin, 0, 1.425, .023, .126, .165, .132);
-    shape(body, headForm, p.hair, 0, 1.479, -.042, .135, .139, .120);
-    shape(body, headForm, p.skin, .008, 1.406, .142, .032, .046, .044);
+    shape(head, headForm, p.skin, 0, .175, .023, .126, .165, .132);
+    shape(head, headForm, p.hair, 0, .229, -.042, .135, .139, .120);
+    shape(head, headForm, p.skin, .008, .156, .142, .032, .046, .044);
     shape(body, limbForm, p.scarf, 0, 1.227, .004, .12, .09, .118);
     for (const side of [-1, 1]) {
-      shape(body, headForm, p.skin, side * .122, 1.412, .014, .03, .043, .031);
-      box(body, side * .057, 1.462, .134, .048, .014, .013, p.hair);
+      shape(head, headForm, p.skin, side * .122, .162, .014, .03, .043, .031);
+      box(head, side * .057, .212, .134, .048, .014, .013, p.hair);
       const lapel = box(body, side * .078, 1.11, .174, .058, .23, .052, p.seam);
       lapel.rotation.z = side * -.21;
       const pocket = box(body, side * .139, .879, .151, .089, .035, .043, p.seam);
@@ -67,26 +72,30 @@ const Figures = (() => {
     }
     for (const y of [.83, .91, .99]) shape(body, headForm, "#9d866a", .024, y, .185, .015, .015, .012);
     if (p.beard) {
-      shape(body, headForm, p.hair, 0, 1.365, .125, .087, .033, .036);
+      shape(head, headForm, p.hair, 0, .115, .125, .087, .033, .036);
     }
     if (p.cut === "hood") {
-      shape(body, headForm, p.hat, 0, 1.525, -.025, .154, .13, .146);
-      shape(body, headForm, p.hat, 0, 1.427, -.11, .13, .176, .077);
+      shape(head, headForm, p.hat, 0, .275, -.025, .154, .13, .146);
+      shape(head, headForm, p.hat, 0, .177, -.11, .13, .176, .077);
+    } else if (p.cut === "none") {
+      shape(head, headForm, p.hair, 0, .289, .004, .149, .087, .13);
     } else {
-      shape(body, headForm, p.hat, 0, 1.567, .027, p.cut === "hat" ? .166 : .153, .10, .145);
-      const brim = shape(body, brimForm, "#453b33", 0, 1.512, p.cut === "hat" ? .036 : .114,
+      shape(head, headForm, p.hat, 0, .317, .027, p.cut === "hat" ? .166 : .153, .10, .145);
+      const brim = shape(head, brimForm, "#453b33", 0, .262, p.cut === "hat" ? .036 : .114,
         p.cut === "hat" ? .213 : .133, .036, p.cut === "hat" ? .201 : .113);
       brim.rotation.z = p.cut === "hat" ? .11 : 0;
     }
     if (p.braid) shape(body, limbForm, p.hair, -.10, 1.22, -.105, .055, .38, .053).rotation.z = -.13;
+    if (p.apron) box(body, 0, .74, .181, .287, .39, .027, "#9d845f");
+    if (p.badge) box(body, -.156, 1.083, .175, .050, .049, .021, "#b59963");
     if (p.bag) {
       box(body, 0, .957, .195, .037, .49, .022, "#80664e").rotation.z = -.38;
       box(body, 0, .958, -.192, .039, .48, .021, "#80664e").rotation.z = .38;
       shape(body, headForm, "#675040", -.231, .73, -.100, .138, .164, .095);
       box(body, -.226, .78, -.182, .179, .059, .026, "#896c51");
     }
-    for (const joint of [body, ...legs, ...arms]) Surfaces.batch(joint);
-    return { body, legs, arms };
+    for (const joint of [body, head, ...legs, ...arms]) Surfaces.batch(joint);
+    return { body, legs, arms, head };
   }
 
   function pose(figure, swing) {

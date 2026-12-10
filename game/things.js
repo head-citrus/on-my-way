@@ -32,18 +32,26 @@ const Things = (() => {
 
   const printMaterials = new Map();
   const printShape = new THREE.PlaneGeometry(1, .25);
+  function writeInk(map, text) {
+    const canvas = map.image;
+    const ctx = canvas.getContext("2d");
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = "#5b4633";
+    ctx.font = "italic 46px Georgia";
+    ctx.textBaseline = "middle";
+    ctx.fillText(Locale.t(text), 4, 33, 248);
+    map.needsUpdate = true;
+  }
+  Locale.onChange(() => printMaterials.forEach(({ map }, text) => writeInk(map, text)));
+
   function ink(group, text, x, z, width) {
     if (!printMaterials.has(text)) {
       const canvas = document.createElement("canvas");
       canvas.width = 256;
       canvas.height = 64;
-      const ctx = canvas.getContext("2d");
-      ctx.fillStyle = "#5b4633";
-      ctx.font = "italic 46px Georgia";
-      ctx.textBaseline = "middle";
-      ctx.fillText(text, 4, 33, 248);
       const map = new THREE.CanvasTexture(canvas);
       map.colorSpace = THREE.SRGBColorSpace;
+      writeInk(map, text);
       printMaterials.set(text, new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false }));
     }
     const label = new THREE.Mesh(printShape, printMaterials.get(text));
@@ -108,13 +116,13 @@ const Things = (() => {
     }],
     slip: ["Клочок с полки", group => {
       piece(group, "#d9c79e", 0, .014, 0, .21, .021, .144);
-      ink(group, "If asked,", -.030, -.028, .123);
-      ink(group, "empty boat", .004, .018, .168);
+      ink(group, "Если спросят,", -.030, -.028, .123);
+      ink(group, "лодка пустая", .004, .018, .168);
     }],
     receipt: ["Дубликат квитанции", group => {
       paper(group, .34, .24, "#d3b792");
       piece(group, "#985f45", .092, .029, .067, .055, .007, .057, cylinder);
-      ink(group, "No. 17", -.040, -.084, .15);
+      ink(group, "№ 17", -.040, -.084, .15);
     }],
     copy: ["Копия ведомости", group => {
       paper(group, .30, .32, "#e1c897");
@@ -166,6 +174,18 @@ const Things = (() => {
       piece(group, "#a18359", 0, .421, -.025, .18, .13, .14, sackShape);
       piece(group, "#68624b", 0, .401, -.026, .137, .027, .11, cylinder);
     }],
+    knife: ["Складной нож", group => {
+      piece(group, "#544236", -.071, .044, -.007, .218, .074, .089, sackShape);
+      piece(group, "#674b33", -.071, .041, 0, .187, .060, .078);
+      piece(group, "#7d776d", .031, .040, 0, .103, .052, .085, cylinder);
+      piece(group, "#807f74", .128, .039, -.005, .200, .019, .070);
+      const point = piece(group, "#aeaca0", .223, .039, -.015, .099, .018, .035);
+      point.rotation.y = .34;
+      const label = new THREE.Group();
+      label.position.y = .041;
+      ink(label, "T.W.", -.09, -.001, .106);
+      group.add(label);
+    }],
     hammer: ["Молоток", group => {
       piece(group, "#936b45", 0, .035, -.064, .035, .035, .27).rotation.y = .17;
       piece(group, "#5b5e56", .018, .048, .07, .16, .062, .069);
@@ -206,6 +226,7 @@ const Things = (() => {
     maraCopy: ["copy", "Накладная № 17. Удержано за сырой торф. Имен на копии нет."],
     yardMug: ["mug", "На донышке остался бурый след от чая."],
     spareHammer: ["hammer", "На рукояти заметны зарубки от гвоздей."],
+    boatKnife: ["knife", "На рукояти ножа вырезаны две буквы. Сталь потемнела от воды."],
   };
 
   function migrate(saved) {
@@ -214,6 +235,12 @@ const Things = (() => {
       saved.watch && "watch", saved.entries?.tookSlip && "postShelf",
       saved.entries?.tookReceipt && "millReceipt", saved.entries?.maraCopy && "maraCopy",
     ].filter(Boolean);
+  }
+
+  function taken(id, state) {
+    return state.items.includes(id)
+      || (id === "boatKnife" && (state.entries.knifeReturned || state.entries.knifeShared))
+      || (id === "spareHammer" && state.entries.hammerReturned);
   }
 
   // The world and the satchel use identical models. Copies share geometry and materials.
@@ -300,5 +327,5 @@ const Things = (() => {
 
     return { show, turn, scale };
   }
-  return { model, name, carried, migrate, viewer, satchelModel };
+  return { model, name, carried, migrate, taken, viewer, satchelModel };
 })();

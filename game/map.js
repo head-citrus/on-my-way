@@ -82,6 +82,7 @@ const FieldMap = (() => {
 
     const seen = (x, z) => state.survey[key(x, z)] || 0;
     for (const [section] of World.roads) line(section, "#92805f66", 2.1, [6, 8]);
+    line(World.railway, "#695b4d80", 2, [7, 5]);
     const riverSketch = [];
     for (let z = area.top + 2; z < area.bottom - 1; z += 1.7) {
       riverSketch.push([World.river(z) + Math.sin(z * 1.77) * .19, z]);
@@ -138,6 +139,8 @@ const FieldMap = (() => {
       const curve = new THREE.CatmullRomCurve3(points.map(([x, z]) => new THREE.Vector3(x, 0, z)));
       line(curve.getPoints(175).map(point => [point.x, point.z]), "#bda681", dx * width * 1.25);
     }
+    line(World.railway, "#73654e", 4.1);
+    line(World.railway, "#bea585", 2.6, [2, 4]);
     ctx.restore();
 
     ctx.fillStyle = "#7056321c";

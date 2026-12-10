@@ -58,10 +58,11 @@ const Soundscape = (() => {
     }
   }
 
-  const groundGain = zoom => 1 - .68 * zoom ** 1.35;
+  const groundGain = zoom => 1 - .82 * zoom ** 1.22;
   const riverGain = distance => {
-    const near = 1 - Math.min(1, Math.max(0, distance - 2.8) / 10);
-    return .19 * near ** 2;
+    const distanceFromWater = Math.max(0, distance - 3.15);
+    const near = 1 - Math.min(1, distanceFromWater / 6.25);
+    return .17 * near ** 2.45;
   };
 
   function update(clock, indoors, riverDistance, menu, zoom) {
@@ -98,6 +99,21 @@ const Soundscape = (() => {
     clip.play().catch(() => {});
   }
 
+  function breathe(zoom) {
+    if (!noise || muted || audio.state !== "running") return;
+    const source = audio.createBufferSource();
+    source.buffer = noise;
+    const band = filter("bandpass", 715);
+    band.Q.value = .52;
+    const envelope = audio.createGain();
+    const t = audio.currentTime;
+    envelope.gain.setValueAtTime(.001, t);
+    envelope.gain.linearRampToValueAtTime(.125 * groundGain(zoom), t + .17);
+    envelope.gain.exponentialRampToValueAtTime(.001, t + .48);
+    source.connect(band).connect(envelope).connect(master);
+    source.start(t, 3.8, .51);
+  }
+
   function toggle() {
     muted = !muted;
     for (const clips of samples.values()) for (const clip of clips) clip.muted = muted;
@@ -109,5 +125,5 @@ const Soundscape = (() => {
     if (master) master.gain.setTargetAtTime(muted ? 0 : .58 * volume, audio.currentTime, .07);
   }
 
-  return { start, update, footstep, toggle, setVolume };
+  return { start, update, footstep, breathe, toggle, setVolume };
 })();

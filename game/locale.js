@@ -3,14 +3,14 @@
 const Preferences = (() => {
   const key = "on-my-way.preferences.v1";
   const presets = {
-    low: { pixels: .48, shadow: 0, shadowInterval: 150, grass: .31, fog: .027, waterInterval: 105,
-      hint: "Минимальное разрешение, редкая растительность, динамические тени выключены." },
-    medium: { pixels: .72, shadow: 1024, shadowInterval: 100, grass: .65, fog: .019, waterInterval: 64,
+    low: { level: 0, pixels: .46, shadow: 0, shadowInterval: 150, grass: .23, fog: .030, waterInterval: 120,
+      hint: "Простая вода, ближний план в тумане, мало травы и деталей. Динамические тени выключены." },
+    medium: { level: 1, pixels: .70, shadow: 1024, shadowInterval: 100, grass: .52, fog: .016, waterInterval: 64,
       hint: "Пониженное разрешение и тени, умеренная густота травы." },
-    high: { pixels: .91, shadow: 2048, shadowInterval: 68, grass: .89, fog: .014, waterInterval: 44,
+    high: { level: 2, pixels: .91, shadow: 2048, shadowInterval: 68, grass: .80, fog: .0115, waterInterval: 44,
       hint: "Чёткие детали и динамические тени высокой чёткости." },
-    ultra: { pixels: 1.20, shadow: 3072, shadowInterval: 42, grass: 1, fog: .010, waterInterval: 27,
-      hint: "Максимальная чёткость, самые подробные тени и густая растительность." }
+    ultra: { level: 3, pixels: 1.20, shadow: 3072, shadowInterval: 42, grass: 1, fog: .0085, waterInterval: 27,
+      hint: "Дальний обзор, блики течения, движение крон, полный набор мелких деталей и подробные тени." }
   };
   let saved;
   try { saved = JSON.parse(localStorage.getItem(key)); } catch {}

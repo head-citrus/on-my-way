@@ -28,17 +28,19 @@
   const watchTime = $("watch-time");
   const keys = new Set();
   const storageKey = "on-my-way.elderbrook.v1";
-  const fresh = () => ({ zoom: .48, survey: {}, x: -8, z: 7.6, yaw: .45, clock: 0, watch: false, items: [], entries: {}, cargo: null, cargoAt: 0, adaSource: null, seeds: null, speech: 0, unread: false });
+  const fresh = () => ({ layout: World.layout, zoom: .48, survey: {}, ...World.start, clock: 0, watch: false, items: [], entries: {}, cargo: null, cargoAt: 0, adaSource: null, seeds: null, speech: 0, unread: false });
   let state = fresh();
   let persistent = true;
   try {
     const saved = JSON.parse(localStorage.getItem(storageKey));
     if (saved && Number.isFinite(saved.x) && Number.isFinite(saved.z) && Number.isFinite(saved.yaw)
       && saved.entries) {
-      const position = World.restorePosition(saved.x, saved.z);
+      const sameMap = saved.layout === World.layout;
+      const position = sameMap ? World.restorePosition(saved.x, saved.z) ?? World.start : World.start;
       if (position) {
         const items = Things.migrate(saved);
-        state = { ...state, ...saved, ...position, items, watch: items.includes("watch") };
+        state = { ...state, ...saved, ...position, layout: World.layout, survey: sameMap ? saved.survey ?? {} : {},
+          items, watch: items.includes("watch") };
         hasProgress = true;
       }
     }
@@ -111,6 +113,7 @@
   let exhausted = false;
   let recoveryDelay = 0;
   let conversationTarget;
+  let lineSince = 0;
   let needsRender = true;
   let lastWorldTick = 0;
   let lastLightMinute = -1;
@@ -137,7 +140,7 @@
       sun.shadow.map = null;
       if (size) sun.shadow.mapSize.set(size, size);
     }
-    World.setSceneryDensity(quality.grass);
+    World.setSceneryDensity(quality.grass, quality.level);
     lastShadowAt = -Infinity;
     pendingShadow = true;
     resize();
@@ -361,9 +364,15 @@
   rapportToggle.addEventListener("click", event => {
     if (event.pointerType !== "mouse") describeRapport(true);
   });
-  conversation.addEventListener("close", () => describeRapport(false));
+  conversation.addEventListener("close", () => {
+    describeRapport(false);
+    World.gestureResident(conversationTarget, null);
+    conversationTarget = undefined;
+    needsRender = true;
+  });
 
   function renderConversation([speaker, speech, choices], spoken) {
+    lineSince = performance.now();
     $("speaker").textContent = t(speaker);
     const playerLine = $("player-line");
     playerLine.textContent = spoken ? t(spoken) : "";
@@ -390,11 +399,20 @@
       return button;
     }));
     if (!Preferences.values.reducedMotion && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      for (const element of [$("speech"), $("choices")]) {
+      const motion = [
+        [playerLine, 0, 170],
+        [$("portrait"), 0, 350],
+        [$("speech"), spoken ? 95 : 18, 245],
+        [$("choices"), spoken ? 220 : 135, 250],
+      ];
+      for (const [element, delay, duration] of motion) {
+        if (element.hidden) continue;
         element.getAnimations().forEach(animation => animation.cancel());
+        const portrait = element.id === "portrait";
         element.animate(
-          [{ opacity: .35, transform: "translateY(5px)" }, { opacity: 1, transform: "none" }],
-          { duration: element.id === "speech" ? 205 : 285, easing: "ease-out" }
+          [{ opacity: portrait ? .84 : .12, transform: portrait ? "scale(.986)" : "translateY(5px)" },
+            { opacity: 1, transform: "none" }],
+          { duration, delay, fill: "backwards", easing: "cubic-bezier(.2,.6,.35,1)" }
         );
       }
     }
@@ -405,9 +423,10 @@
 
   function canInteract(target) {
     return (target.house ?? null) === (activeHouse ?? null)
-      && (!target.collect || !state.items.includes(target.id))
+      && (!target.collect || !Things.taken(target.id, state))
       && (target.id !== "cargoLetter" || Story.letterArrived(state))
-      && Math.hypot(state.x - target.x, state.z - target.z) <= range;
+      && Math.hypot(state.x - target.x, state.z - target.z) <= range
+      && (!activeHouse || World.canReachInside(activeHouse, state.x, state.z, target));
   }
 
   function interact(target) {
@@ -429,6 +448,8 @@
     if (!result) return;
     conversationTarget = target.id;
     World.faceResident(target, state.x, state.z);
+    body.rotation.y = Math.atan2(target.x - state.x, target.z - state.z);
+    Figures.pose(World.player, 0);
     pendingShadow = needsRender = true;
     describeRapport(false);
     Portraits.draw($("portrait"), target.id);
@@ -700,9 +721,12 @@
 
   const devPlaces = [
     ["Элдербрук", { x: -8, z: 7.6 }],
+    ["Южная застава", World.start],
     ...World.houses.map(house => [house.location, World.housePoint(house, 0, .8)]),
     ["Мост", { x: 6, z: -2.7 }],
     ["Причал", { x: -1.6, z: 6.7 }],
+    ["Ивовый берег", { x: -2.8, z: 25.95 }],
+    ["Сигнальный пост", { x: 37.85, z: -26.3 }],
     ["Восточный холм", { x: 22.8, z: -10.6 }],
     ["Бринтонские торфяники", { x: -18.4, z: -50.2 }],
     ["Северная переправа", { x: World.river(-43), z: -43 }],
@@ -864,7 +888,10 @@
     }
     if (running && needsStep) {
       energy = Math.max(0, energy - 18 * dt);
-      exhausted = energy === 0;
+      if (energy === 0) {
+        exhausted = true;
+        Soundscape.breathe(zoom);
+      }
       recoveryDelay = 1.05;
     } else {
       recoveryDelay = Math.max(0, recoveryDelay - dt);
@@ -949,10 +976,18 @@
   }
 
   function draw(time) {
-    const dt = Math.min((time - (lastTime || time)) / 1000, .05);
+    const elapsed = Math.min((time - (lastTime || time)) / 1000, .12);
+    const dt = Math.min(elapsed, .05);
     lastTime = time;
     const paused = modalOpen() || document.hidden;
-    if (!paused) move(dt);
+    if (!paused) {
+      const steps = Math.max(1, Math.ceil(elapsed / .046));
+      for (let i = 0; i < steps; i++) move(elapsed / steps);
+    } else if (conversation.open && time - lineSince <= 960 && !Preferences.values.reducedMotion
+      && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      World.gestureResident(conversationTarget, Math.max(0, time - lineSince) / 1000);
+      needsRender = true;
+    }
     $("stamina-hud").hidden = paused || !Preferences.values.staminaHud || energy >= 100;
     stamina.value = Math.round(energy);
     stamina.classList.toggle("exhausted", exhausted);
@@ -1044,7 +1079,7 @@
     camera.position.y += Math.sin(pitch) * distance;
     camera.lookAt(look);
     camera.updateMatrixWorld();
-    if (World.revealPlayer(camera.position, body.position)) {
+    if (World.revealPlayer(camera, body.position)) {
       needsRender = true;
       pendingShadow = true;
     }
