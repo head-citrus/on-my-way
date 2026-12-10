@@ -302,3 +302,47 @@ body.reduce-motion .controls-bar { transition: none; }
   background: linear-gradient(90deg, #1d211bee 0%, #232620d9 35%, #282b2110 73%);
 }
 .front-menu:has(#front-settings:not([hidden]))::backdrop { background: #191c1638; }
+
+.masthead {
+  color: #e4d8c6;
+  background: #28292e;
+  border-color: #514840;
+}
+.masthead .edition { color: #c2b5a3; }
+.masthead .watch-display { color: #e2c99e; }
+.masthead .journal-button {
+  background: #323237;
+  border-color: #60574e;
+}
+.masthead .journal-button:hover,
+.masthead .journal-button:focus-visible { background: #444044; }
+#stage { background: #545a62; }
+#threshold { background: #27262d; }
+.location { background: #292a32e8; border-color: #bf9871; }
+.toast { background: #292a32ee; border-color: #987b5f; }
+.conversation {
+  color: #f0dfc9;
+  width: min(702px, calc(100vw - 24px));
+  border: 1px solid #827061;
+  outline: 1px solid #24252b;
+  background: linear-gradient(132deg, #393139, #292a32 58%, #302c35);
+  box-shadow: 0 16px 70px #17191eb0;
+}
+.conversation .eyebrow { color: #e7c397; font-size: 13px; }
+.conversation #portrait { border: 1px solid #9a7a5e; }
+.conversation #player-line { color: #cab89f; }
+.conversation #speech { font-size: clamp(17px, 2.2vw, 22px); }
+.conversation #choices button,
+.conversation #rapport-toggle {
+  background: #3a353e;
+  border-color: #77685d;
+}
+.conversation #choices button:hover,
+.conversation #choices button:focus-visible { background: #4a3e45; }
+.conversation #rapport-thought { color: #ebdcc7; background: #413644; border-color: #857261; }
+.rapport-scale i { background: #675a61; }
+.rapport[data-score="1"] i:nth-child(1),
+.rapport[data-score="2"] i:nth-child(2) { background: #c58577; }
+.rapport[data-score="3"] i:nth-child(3) { background: #d3a776; }
+.rapport[data-score="4"] i:nth-child(4),
+.rapport[data-score="5"] i:nth-child(5) { background: #a4b396; }

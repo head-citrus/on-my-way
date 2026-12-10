@@ -96,7 +96,7 @@ const FieldMap = (() => {
       line([[x-2,z],[x-2,z+2],[x+2,z+2],[x+2,z],[x-.2,z-2.2],[x-2.2,z+.15]], "#675642", 2);
       line([[x-.55,z+2],[x-.51,z+.45],[x+.48,z+.48],[x+.55,z+2]], "#79664e", 1.1);
     }
-    for (const [x, z, radius] of [[-45,-61,13],[25,-10,5.1],[-28,-24,7],[49,-49,12],[53,25,11],[-50,35,11]]) {
+    for (const [x, z, radius] of [[-34,-31,10],[34,-25,7],[-34,-10,6],[30,35,8],[-34,33,10]]) {
       line([[x-radius,z+2],[x-radius*.42,z-radius*.15],[x,z-radius*.66],[x+radius*.42,z-radius*.3],[x+radius,z+2]], "#79664c", 2.0);
       for (let i = 0; i < 13; i++) {
         const n = i / 12;
@@ -202,7 +202,7 @@ const FieldMap = (() => {
     const sun = new THREE.DirectionalLight("#f4d8ae", 1.40);
     sun.position.set(-38, 68, 32);
     model.add(sun);
-    const top = new THREE.PlaneGeometry(sheetWidth, sheetDepth, 180, 172);
+    const top = new THREE.PlaneGeometry(sheetWidth, sheetDepth, 118, 112);
     top.rotateX(-Math.PI / 2);
     top.translate(centerX, 0, centerZ);
     const vertices = top.attributes.position;
@@ -220,8 +220,8 @@ const FieldMap = (() => {
       const near = detailAt(state, x, z);
       if (near < .20) continue;
       const next = World.river(z + .9);
-      const y = -.44 * near * 1.15;
-      const sides = 2.95;
+      const y = -.80 * near * 1.15;
+      const sides = 3.2;
       current.push(x-sides,y,z, next-sides,y,z+.9, x+sides,y,z,
         x+sides,y,z, next-sides,y,z+.9, next+sides,y,z+.9);
     }
@@ -240,7 +240,9 @@ const FieldMap = (() => {
       group.rotation.y = house.turn;
       const walls = new THREE.Mesh(new THREE.BoxGeometry(house.w, 1.62, house.d),
         new THREE.MeshStandardMaterial({ color: "#ad9877" }));
-      walls.position.y = .79;
+      const wallHeight = house.height > 4 ? 2.52 : 1.62;
+      walls.scale.y = wallHeight / 1.62;
+      walls.position.y = wallHeight / 2;
       group.add(walls);
       const roof = new THREE.CylinderGeometry(1, 1, 1, 3);
       roof.rotateX(-Math.PI / 2);
@@ -251,29 +253,24 @@ const FieldMap = (() => {
       model.add(group);
     }
     for (const landmark of World.landmarks) {
-      if (state.survey[key(landmark.x, landmark.z)] !== 2 && !state.entries.mill) continue;
+      if (state.survey[key(landmark.x, landmark.z)] !== 2) continue;
       const y = elevation(state, landmark.x, landmark.z);
-      const tower = new THREE.Mesh(new THREE.CylinderGeometry(.72, 1.22, 3.8, 8),
-        new THREE.MeshStandardMaterial({ color: "#b19b7b" }));
-      tower.position.set(landmark.x, y + 1.9, landmark.z);
-      const roof = new THREE.Mesh(new THREE.ConeGeometry(1.02, 1.03, 8),
-        new THREE.MeshStandardMaterial({ color: "#66584a" }));
-      roof.position.set(landmark.x, y + 4.12, landmark.z);
-      const sails = new THREE.Group();
-      sails.position.set(landmark.x, y + 3.03, landmark.z + 1.01);
-      sails.rotation.z = .6;
-      for (const turn of [0, Math.PI / 2]) {
-        const arm = new THREE.Mesh(new THREE.BoxGeometry(.24, 4.30, .12),
-          new THREE.MeshStandardMaterial({ color: "#91826a" }));
-        arm.rotation.z = turn;
-        sails.add(arm);
+      const tank = landmark.kind === "waterTank";
+      const tower = new THREE.Mesh(new THREE.CylinderGeometry(tank ? .9 : .36, tank ? .9 : .54, tank ? 1.15 : 3.2, 8),
+        new THREE.MeshStandardMaterial({ color: tank ? "#575b60" : "#77645e" }));
+      tower.position.set(landmark.x, y + (tank ? 2.15 : 1.6), landmark.z);
+      model.add(tower);
+      if (tank) for (const offset of [-.56, .56]) {
+        const legs = new THREE.Mesh(new THREE.BoxGeometry(.12, 1.65, 1.27),
+          new THREE.MeshStandardMaterial({ color: "#786957" }));
+        legs.position.set(landmark.x + offset, y + .81, landmark.z);
+        model.add(legs);
       }
-      model.add(tower, roof, sails);
     }
     for (const span of World.bridges) {
       if (detailAt(state, (span.x1 + span.x2) / 2, span.z) < .55) continue;
       const bridge = new THREE.Mesh(new THREE.BoxGeometry(span.x2 - span.x1, .38, span.width * 2),
-        new THREE.MeshStandardMaterial({ color: span.id === "bridge" ? "#8c674a" : "#8a856d" }));
+        new THREE.MeshStandardMaterial({ color: span.style === "iron" ? "#8c674a" : "#8a856d" }));
       bridge.position.set((span.x1 + span.x2) / 2, .38, span.z);
       model.add(bridge);
     }

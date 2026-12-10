@@ -3,14 +3,14 @@
 const Preferences = (() => {
   const key = "on-my-way.preferences.v1";
   const presets = {
-    low: { level: 0, pixels: .46, shadow: 0, shadowInterval: 150, grass: .23, fog: .030, waterInterval: 120,
-      hint: "Простая вода, ближний план в тумане, мало травы и деталей. Динамические тени выключены." },
-    medium: { level: 1, pixels: .70, shadow: 1024, shadowInterval: 100, grass: .52, fog: .016, waterInterval: 64,
-      hint: "Пониженное разрешение и тени, умеренная густота травы." },
-    high: { level: 2, pixels: .91, shadow: 2048, shadowInterval: 68, grass: .80, fog: .0115, waterInterval: 44,
+    low: { level: 0, pixels: .60, shadow: 0, shadowInterval: 150, fog: .016, waterInterval: 180,
+      hint: "Простая вода, меньше мелких деталей и более низкое разрешение. Динамические тени выключены." },
+    medium: { level: 1, pixels: .82, shadow: 1024, shadowInterval: 100, fog: .011, waterInterval: 64,
+      hint: "Пониженное разрешение и тени, простой дальний план." },
+    high: { level: 2, pixels: 1.00, shadow: 2048, shadowInterval: 68, fog: .009, waterInterval: 44,
       hint: "Чёткие детали и динамические тени высокой чёткости." },
-    ultra: { level: 3, pixels: 1.20, shadow: 3072, shadowInterval: 42, grass: 1, fog: .0085, waterInterval: 27,
-      hint: "Дальний обзор, блики течения, движение крон, полный набор мелких деталей и подробные тени." }
+    ultra: { level: 3, pixels: 1.16, shadow: 3072, shadowInterval: 42, fog: .0085, waterInterval: 27,
+      hint: "Подробные тени, блики на канале и мелкие детали на обочинах." }
   };
   let saved;
   try { saved = JSON.parse(localStorage.getItem(key)); } catch {}
@@ -59,7 +59,7 @@ const Locale = (() => {
 
   function apply() {
     document.documentElement.lang = Preferences.values.language;
-    document.title = t("В дороге · Элдербрук");
+    document.title = t("В дороге · Нижний Уступ");
     for (const [node, source, raw] of texts) node.nodeValue = raw.replace(source, t(source));
     for (const [element, attribute, source] of labels) element.setAttribute(attribute, t(source));
     changes.forEach(update => update());

@@ -2,7 +2,7 @@
   "name": "on-my-way",
   "productName": "On My Way",
   "version": "0.1.0",
-  "description": "A story-driven exploration game set in Edwardian England",
+  "description": "A story-driven exploration game set in a fictional Edwardian canal town",
   "private": true,
   "main": "desktop/main.cjs",
   "scripts": {

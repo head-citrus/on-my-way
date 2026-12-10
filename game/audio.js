@@ -114,6 +114,21 @@ const Soundscape = (() => {
     source.start(t, 3.8, .51);
   }
 
+  function mechanism(zoom) {
+    if (!noise || muted || audio.state !== "running") return;
+    const time = audio.currentTime;
+    const source = audio.createBufferSource();
+    source.buffer = noise;
+    const resonance = filter("bandpass", 870);
+    resonance.Q.value = 6;
+    const impact = audio.createGain();
+    impact.gain.setValueAtTime(.016, time);
+    impact.gain.linearRampToValueAtTime(.39 * groundGain(zoom), time + .025);
+    impact.gain.exponentialRampToValueAtTime(.01, time + .19);
+    source.connect(resonance).connect(impact).connect(master);
+    source.start(time, 2.4, .23);
+  }
+
   function toggle() {
     muted = !muted;
     for (const clips of samples.values()) for (const clip of clips) clip.muted = muted;
@@ -125,5 +140,5 @@ const Soundscape = (() => {
     if (master) master.gain.setTargetAtTime(muted ? 0 : .58 * volume, audio.currentTime, .07);
   }
 
-  return { start, update, footstep, breathe, toggle, setVolume };
+  return { start, update, footstep, breathe, mechanism, toggle, setVolume };
 })();

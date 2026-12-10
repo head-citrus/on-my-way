@@ -19,7 +19,7 @@ const Surfaces = (() => {
       ctx.fillRect(x, y, w, h);
     }
 
-    paint(kind === "grass" ? 231 : 208, 0, 0, size, size);
+    paint(kind === "land" ? 243 : kind === "grass" ? 231 : 208, 0, 0, size, size);
     if (kind === "brick" || kind === "slate") {
       const rowHeight = kind === "brick" ? 11 : 16;
       const columnWidth = kind === "brick" ? 24 : 20;
@@ -38,9 +38,10 @@ const Surfaces = (() => {
         paint(148 + Math.floor(random() * 58), x, random() * size, 1, 4 + random() * 19);
       }
     }
-    const flecks = kind === "road" || kind === "grass" ? 1950 : 500;
+    const flecks = kind === "road" || kind === "grass" ? 1950 : kind === "land" ? 245 : 500;
     for (let i = 0; i < flecks; i++) {
-      const value = random() < .5 ? 221 + Math.floor(random() * 31) : 150 + Math.floor(random() * 65);
+      const value = kind === "land" ? 223 + Math.floor(random() * 28)
+        : random() < .5 ? 221 + Math.floor(random() * 31) : 150 + Math.floor(random() * 65);
       paint(value, Math.floor(random() * size), Math.floor(random() * size), 1 + Math.floor(random() * 2), 1);
     }
 

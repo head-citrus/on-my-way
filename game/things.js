@@ -59,6 +59,7 @@ const Things = (() => {
     label.position.set(x, .033, z);
     label.rotation.x = -Math.PI / 2;
     group.add(label);
+    return label;
   }
 
   const watchWheel = new THREE.CylinderGeometry(.5, .5, 1, 40);
@@ -118,6 +119,24 @@ const Things = (() => {
       piece(group, "#d9c79e", 0, .014, 0, .21, .021, .144);
       ink(group, "Если спросят,", -.030, -.028, .123);
       ink(group, "лодка пустая", .004, .018, .168);
+    }],
+    unsent: ["Письмо без подписи", group => {
+      paper(group, .31, .23, "#cfbc9d");
+      ink(group, "Проверьте створку", -.031, .068, .23);
+    }],
+    seal: ["Сорванная пломба", group => {
+      piece(group, "#7b8182", -.045, .031, 0, .146, .056, .147, cylinder);
+      piece(group, "#464c52", -.046, .060, .003, .099, .007, .111, cylinder);
+      ink(group, "VII", -.042, .004, .071).position.y = .066;
+      const link = piece(group, "#514b48", .067, .016, -.010, .15, .026, .016);
+      link.rotation.y = .35;
+      piece(group, "#796b61", .075, .014, .035, .168, .023, .017).rotation.y = -.27;
+    }],
+    tin: ["Банка для взносов", group => {
+      piece(group, "#6f7a76", 0, .105, 0, .21, .22, .21, cylinder);
+      piece(group, "#968b76", 0, .227, 0, .219, .032, .21, cylinder);
+      piece(group, "#3d3b3b", 0, .244, 0, .074, .008, .016);
+      piece(group, "#9a7a5d", 0, .097, .099, .134, .062, .013);
     }],
     receipt: ["Дубликат квитанции", group => {
       paper(group, .34, .24, "#d3b792");
@@ -220,6 +239,9 @@ const Things = (() => {
     return satchelModels.get(type);
   }
   const carried = {
+    unsignedLetter: ["unsent", "В черновике просят проверить створку. Графа для имени осталась пустой."],
+    freightSeal: ["seal", "На свинце различим номер VII. Проволока обрезана с обоих концов."],
+    washMug: ["mug", "Элси стянула трещину проволокой. Кружка ещё годится для чая."],
     watch: ["watch", "Латунь потемнела у заводной головки. На крышке две неглубокие царапины."],
     postShelf: ["slip", "Карандашом: «Если спросят, лодка пустая»."],
     millReceipt: ["receipt", "Накладная № 17. Партия принята сухой. Ниже стоит печать перевозчика."],
@@ -240,7 +262,8 @@ const Things = (() => {
   function taken(id, state) {
     return state.items.includes(id)
       || (id === "boatKnife" && (state.entries.knifeReturned || state.entries.knifeShared))
-      || (id === "spareHammer" && state.entries.hammerReturned);
+      || (id === "spareHammer" && state.entries.hammerReturned)
+      || (id === "freightSeal" && state.entries.sealReturned);
   }
 
   // The world and the satchel use identical models. Copies share geometry and materials.

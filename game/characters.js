@@ -1,109 +1,272 @@
 "use strict";
 
 const Figures = (() => {
-  const headForm = new THREE.IcosahedronGeometry(1, 2);
-  const torsoForm = new THREE.CylinderGeometry(.87, .72, 1, 8);
-  const limbForm = new THREE.CylinderGeometry(1, .77, 1, 7);
-  const brimForm = new THREE.CylinderGeometry(1, 1.06, 1, 12);
   const profiles = {
-    player: { coat: "#505b4b", seam: "#343e36", scarf: "#9a886b", skin: "#c49473", hair: "#46382f", hat: "#514c45", pants: "#484c43", cut: "cap", bag: true },
-    ada: { coat: "#63534a", seam: "#45352d", scarf: "#96604a", skin: "#d0a180", hair: "#634332", hat: "#655141", pants: "#454443", cut: "hat", robe: true },
-    tom: { coat: "#445762", seam: "#2b373f", scarf: "#ae9572", skin: "#af795f", hair: "#646052", hat: "#374450", pants: "#414645", cut: "cap", beard: true, broad: true },
-    nell: { coat: "#6d5346", seam: "#534237", scarf: "#b2a287", skin: "#c39675", hair: "#8c8473", hat: "#777152", pants: "#4b5044", cut: "hood", robe: true },
-    mara: { coat: "#6c565b", seam: "#4b4049", scarf: "#9a9186", skin: "#c69d86", hair: "#362f2b", hat: "#586574", pants: "#484745", cut: "hood", braid: true, robe: true },
-    ivy: { coat: "#6c6050", seam: "#524537", scarf: "#996b4e", skin: "#bd9276", hair: "#594338", hat: "#787c62", pants: "#514b42", cut: "hood", broad: true },
-    will: { coat: "#917954", seam: "#5d5141", scarf: "#b1a181", skin: "#ca9b7a", hair: "#724c31", hat: "#6d614e", pants: "#474c43", cut: "cap", sleeves: "#666c57" },
-    beth: { coat: "#605f46", seam: "#454633", scarf: "#a26148", skin: "#bd8d6a", hair: "#844b33", pants: "#4b5040", cut: "none", braid: true, robe: true, apron: true },
-    ruth: { coat: "#48525a", seam: "#303b42", scarf: "#6d8491", skin: "#bc9a79", hair: "#40342c", hat: "#453f39", pants: "#3d494a", cut: "cap", badge: true },
-    elias: { coat: "#6b5b4b", seam: "#494333", scarf: "#b4a38c", skin: "#8d6048", hair: "#362a24", hat: "#756653", pants: "#4b4740", cut: "cap", beard: true, sleeves: "#a89a83" }
+    player: { skin: "#cda37d", hair: "#332b30", cloth: "#4b6873", light: "#739299", accent: "#c8ac72", kind: "cap" },
+    elsie: { skin: "#cf9c74", hair: "#6b4035", cloth: "#715057", light: "#9b7277", accent: "#c29d62", kind: "apron" },
+    jonah: { skin: "#93654d", hair: "#929395", cloth: "#384e5d", light: "#596e7c", accent: "#adb1a1", kind: "oilskin" },
+    mabel: { skin: "#d8aa8a", hair: "#2b2931", cloth: "#454658", light: "#6f707c", accent: "#80a78e", kind: "skirt" },
+    len: { skin: "#ba875d", hair: "#392e2d", cloth: "#864e4c", light: "#aa6e62", accent: "#cfb48a", kind: "vest" },
+    vera: { skin: "#c3a28a", hair: "#c4bac2", cloth: "#624957", light: "#896676", accent: "#838090", kind: "shawl" },
   };
+  const sprites = new Map();
+  const width = 42,
+    height = 60;
+  const shadowCanvas = document.createElement("canvas");
+  shadowCanvas.width = shadowCanvas.height = 32;
+  const shadowInk = shadowCanvas.getContext("2d");
+  const shade = shadowInk.createRadialGradient(16, 16, 3, 16, 16, 15);
+  shade.addColorStop(0, "#15171bc0");
+  shade.addColorStop(0.64, "#15171b80");
+  shade.addColorStop(1, "#15171b00");
+  shadowInk.fillStyle = shade;
+  shadowInk.fillRect(0, 0, 32, 32);
+  const shadowMap = new THREE.CanvasTexture(shadowCanvas);
+  const shadowShape = new THREE.PlaneGeometry(1.46, 1.06);
+  shadowShape.rotateX(-Math.PI / 2);
+  const shadowMaterial = new THREE.MeshBasicMaterial({ map: shadowMap, transparent: true, depthWrite: false });
 
-  function create(id, material, box) {
-    const p = profiles[id];
+  function atlas(id) {
+    if (sprites.has(id)) return sprites.get(id);
+    const profile = profiles[id];
+    const canvas = document.createElement("canvas");
+    canvas.width = width * 5;
+    canvas.height = height * 8;
+    const ctx = canvas.getContext("2d");
+    const ink = "#292831",
+      deep = "#353440",
+      stone = "#a09588",
+      pale = "#ebd0ad";
+    const { skin, hair, cloth, light, accent, kind } = profile;
+    for (let heading = 0; heading < 8; heading++) {
+      const phi = (heading * Math.PI) / 4;
+      const side = Math.round(Math.sin(phi) * 4);
+      const back = heading >= 3 && heading <= 5;
+      const profileView = Math.abs(side) === 4;
+      for (let frame = 0; frame < 5; frame++) {
+        ctx.save();
+        ctx.translate(frame * width, heading * height);
+        const box = (color, x, y, w, h) => {
+          ctx.fillStyle = color;
+          ctx.fillRect(x, y, w, h);
+        };
+        function polygon(color, points) {
+          ctx.fillStyle = color;
+          ctx.beginPath();
+          points.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+          ctx.fill();
+        }
+        const sway = [0, -2, 0, 2, 0][frame];
+        const rise = frame === 2 ? -2 : 0;
+        const thick = kind === "oilskin" ? 2 : kind === "vest" ? -1 : 0;
+        const shoulder = 12 - thick + (profileView ? 3 : 0);
+        const coat = kind === "oilskin" || kind === "skirt" || kind === "shawl";
+        const end = coat ? 47 : kind === "apron" ? 45 : 40;
+        const body = side > 0 ? 1 : side < 0 ? -1 : 0;
+        for (const leg of [-1, 1]) {
+          const x = 20 + leg * (profileView ? 2 : 4) + sway * leg;
+          const lift = frame && leg * sway > 0 ? 3 : 0;
+          polygon(ink, [
+            [x - 4, 38],
+            [x + 4, 38],
+            [x + 3, 53 - lift],
+            [x + 5 + body, 54 - lift],
+            [x + 5 + body, 58 - lift],
+            [x - 4, 58 - lift],
+          ]);
+          box(leg > 0 ? deep : "#4c4a4e", x - 2, 42, 4, 12 - lift);
+          box("#524743", x - 3, 54 - lift, 6, 2);
+          box("#847365", x - 2 + body, 54 - lift, 3, 1);
+        }
+        ctx.translate(0, rise);
+        polygon(ink, [
+          [shoulder, 21],
+          [16, 18],
+          [25, 18],
+          [40 - shoulder, 22],
+          [37 - shoulder, 35],
+          [34 - shoulder, end],
+          [shoulder + 3, end + 1],
+          [shoulder - 1, 33],
+        ]);
+        polygon(cloth, [
+          [shoulder + 2, 22],
+          [18, 20],
+          [25, 20],
+          [37 - shoulder, 23],
+          [34 - shoulder, end - 2],
+          [shoulder + 4, end - 1],
+          [shoulder + 2, 31],
+        ]);
+        polygon(light, [
+          [shoulder + 2, 23],
+          [16, 21],
+          [21, 21],
+          [19, 27],
+          [17, end - 4],
+          [shoulder + 4, end - 3],
+        ]);
+        if (kind === "apron" || kind === "skirt" || kind === "shawl") {
+          if (kind === "shawl")
+            polygon(accent, [
+              [14, 20],
+              [25, 19],
+              [32, 26],
+              [22, 31],
+              [12, 26],
+            ]);
+          if (!back && kind === "apron")
+            polygon(accent, [
+              [19 + body * 2, 24],
+              [26 + body * 2, 23],
+              [24 + body, 35],
+              [27 + body, 43],
+              [17 + body, 43],
+            ]);
+          if (kind === "skirt") box("#515569", 16, 42, 10, 4);
+        }
+        for (const arm of [-1, 1]) {
+          if (profileView && arm * side === -4) continue;
+          const x = arm === -1 ? shoulder : 39 - shoulder;
+          const wrist = 37 + arm * sway;
+          polygon(ink, [
+            [x - 3, 23],
+            [x + 3, 22],
+            [x + 4, wrist + 1],
+            [x + 1, wrist + 3],
+            [x - 3, wrist],
+          ]);
+          polygon(arm < 0 ? light : cloth, [
+            [x - 2, 23],
+            [x + 1, 23],
+            [x + 2, wrist - 3],
+            [x - 2, wrist - 2],
+          ]);
+          box(skin, x - 1, wrist - 2, 3, 3);
+          if (frame === 4 && !back && arm === 1) {
+            polygon(cloth, [
+              [x - 1, 31],
+              [x + 5, 29],
+              [x + 5, 32],
+              [x, 35],
+            ]);
+            box(skin, x + 3, 28, 4, 4);
+          }
+        }
+        if (!back) {
+          const x = 20 + body * 3;
+          polygon(accent, [
+            [x - 4, 20],
+            [x + 3, 20],
+            [x + 2, 23],
+            [x - 1, 26],
+          ]);
+          box(pale, x - 2, 21, 2, 2);
+          for (let i = 0; i < 3; i++) box(stone, x, 28 + i * 4, 1, 1);
+        } else {
+          box(light, 19, 23, 1, 13);
+        }
+        const x = 21 + side;
+        polygon(ink, [
+          [x - 6, 7],
+          [x - 3, 4],
+          [x + 4, 4],
+          [x + 7, 8],
+          [x + 7, 15],
+          [x + 4, 19],
+          [x - 4, 19],
+          [x - 7, 14],
+        ]);
+        polygon(back ? hair : skin, [
+          [x - 5, 8],
+          [x + 4, 6],
+          [x + 6, 10],
+          [x + 5, 15],
+          [x + 3, 18],
+          [x - 4, 17],
+          [x - 5, 13],
+        ]);
+        if (!back) {
+          box(pale, x - 3, 10, 4, 2);
+          box("#5d463e", x - 5, 13, 2, 3);
+          if (!profileView) box(ink, x - 3, 12, 1, 1);
+          box(ink, x + 2, 12, 1, 1);
+          box("#965e4e", x + 1, 16, 3, 1);
+          if (kind === "oilskin")
+            polygon(hair, [
+              [x - 5, 13],
+              [x - 2, 15],
+              [x + 5, 14],
+              [x + 3, 18],
+              [x - 3, 18],
+            ]);
+        }
+        polygon(hair, [
+          [x - 6, 9],
+          [x - 5, 5],
+          [x - 2, 3],
+          [x + 4, 4],
+          [x + 6, 7],
+          [x + 4, 10],
+          [x + 2, 8],
+          [x - 3, 11],
+        ]);
+        if (kind === "cap" || kind === "oilskin" || kind === "shawl") {
+          polygon(kind === "shawl" ? "#423d4d" : cloth, [
+            [x - 7, 8],
+            [x - 6, 5],
+            [x - 2, 3],
+            [x + 4, 4],
+            [x + 8, 8],
+            [x + 5, 10],
+            [x - 7, 10],
+          ]);
+          box(light, x - 4, 5, 7, 1);
+          if (!back) box(ink, x - 5 + body * 2, 9, 12, 1);
+        } else if (kind === "skirt" || kind === "apron") {
+          box(hair, x - 6 - body, 10, 2, 6);
+          box(kind === "apron" ? "#a16848" : "#6b5562", x - 4, 6, 3, 1);
+        }
+        ctx.restore();
+      }
+    }
+    const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    for (let i = 3; i < pixels.data.length; i += 4) pixels.data[i] = pixels.data[i] >= 128 ? 255 : 0;
+    ctx.putImageData(pixels, 0, 0);
+    sprites.set(id, canvas);
+    return canvas;
+  }
+
+  function create(id) {
+    const map = new THREE.CanvasTexture(atlas(id));
+    map.colorSpace = THREE.SRGBColorSpace;
+    map.magFilter = map.minFilter = THREE.NearestFilter;
+    map.generateMipmaps = false;
+    map.repeat.set(1 / 5, 1 / 8);
+    const material = new THREE.SpriteMaterial({ map, alphaTest: 0.5, toneMapped: false });
+    const sprite = new THREE.Sprite(material);
+    const stature = { player: 1.92, elsie: 1.89, jonah: 2.08, mabel: 1.97, len: 1.95, vera: 1.8 }[id];
+    sprite.center.set(0.5, 0.05);
+    sprite.scale.set((stature * width) / height, stature, 1);
     const body = new THREE.Group();
-    const width = p.broad ? 1.13 : 1;
-    const head = new THREE.Group();
-    head.position.y = 1.25;
-    body.add(head);
-    const legs = [];
-    const arms = [];
-    function shape(parent, geometry, color, x, y, z, w, h, d) {
-      const mesh = new THREE.Mesh(geometry, material(color));
-      mesh.position.set(x, y, z);
-      mesh.scale.set(w, h, d);
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
-      parent.add(mesh);
-      return mesh;
-    }
-
-    shape(body, torsoForm, p.coat, 0, .96, 0, .30 * width, .59, .205);
-    const hem = shape(body, torsoForm, p.coat, 0, p.robe ? .59 : .66, 0, p.robe ? .29 : .25, p.robe ? .36 : .25, .199);
-    hem.rotation.z = Math.PI;
-    shape(body, limbForm, p.skin, 0, 1.255, .018, .075, .14, .075);
-    shape(head, headForm, p.skin, 0, .175, .023, .126, .165, .132);
-    shape(head, headForm, p.hair, 0, .229, -.042, .135, .139, .120);
-    shape(head, headForm, p.skin, .008, .156, .142, .032, .046, .044);
-    shape(body, limbForm, p.scarf, 0, 1.227, .004, .12, .09, .118);
-    for (const side of [-1, 1]) {
-      shape(head, headForm, p.skin, side * .122, .162, .014, .03, .043, .031);
-      box(head, side * .057, .212, .134, .048, .014, .013, p.hair);
-      const lapel = box(body, side * .078, 1.11, .174, .058, .23, .052, p.seam);
-      lapel.rotation.z = side * -.21;
-      const pocket = box(body, side * .139, .879, .151, .089, .035, .043, p.seam);
-      pocket.rotation.z = side * .09;
-
-      const leg = new THREE.Group();
-      leg.position.set(side * .102, .57, 0);
-      shape(leg, limbForm, p.pants, 0, -.223, 0, .085, .45, .083);
-      shape(leg, headForm, "#392f27", 0, -.50, .038, .09, .069, .139);
-      box(leg, 0, -.542, .041, .16, .026, .203, "#302b26");
-      body.add(leg);
-      legs.push(leg);
-
-      const arm = new THREE.Group();
-      arm.position.set(side * .252 * width, 1.145, .01);
-      arm.rotation.z = side * .14;
-      shape(arm, limbForm, p.sleeves || p.coat, 0, -.16, 0, .087, .365, .081);
-      shape(arm, limbForm, p.seam, 0, -.349, .006, .072, .065, .069);
-      shape(arm, headForm, p.skin, 0, -.398, .013, .054, .069, .058);
-      body.add(arm);
-      arms.push(arm);
-    }
-    for (const y of [.83, .91, .99]) shape(body, headForm, "#9d866a", .024, y, .185, .015, .015, .012);
-    if (p.beard) {
-      shape(head, headForm, p.hair, 0, .115, .125, .087, .033, .036);
-    }
-    if (p.cut === "hood") {
-      shape(head, headForm, p.hat, 0, .275, -.025, .154, .13, .146);
-      shape(head, headForm, p.hat, 0, .177, -.11, .13, .176, .077);
-    } else if (p.cut === "none") {
-      shape(head, headForm, p.hair, 0, .289, .004, .149, .087, .13);
-    } else {
-      shape(head, headForm, p.hat, 0, .317, .027, p.cut === "hat" ? .166 : .153, .10, .145);
-      const brim = shape(head, brimForm, "#453b33", 0, .262, p.cut === "hat" ? .036 : .114,
-        p.cut === "hat" ? .213 : .133, .036, p.cut === "hat" ? .201 : .113);
-      brim.rotation.z = p.cut === "hat" ? .11 : 0;
-    }
-    if (p.braid) shape(body, limbForm, p.hair, -.10, 1.22, -.105, .055, .38, .053).rotation.z = -.13;
-    if (p.apron) box(body, 0, .74, .181, .287, .39, .027, "#9d845f");
-    if (p.badge) box(body, -.156, 1.083, .175, .050, .049, .021, "#b59963");
-    if (p.bag) {
-      box(body, 0, .957, .195, .037, .49, .022, "#80664e").rotation.z = -.38;
-      box(body, 0, .958, -.192, .039, .48, .021, "#80664e").rotation.z = .38;
-      shape(body, headForm, "#675040", -.231, .73, -.100, .138, .164, .095);
-      box(body, -.226, .78, -.182, .179, .059, .026, "#896c51");
-    }
-    for (const joint of [body, head, ...legs, ...arms]) Surfaces.batch(joint);
-    return { body, legs, arms, head };
+    body.add(sprite);
+    const shadow = new THREE.Mesh(shadowShape, shadowMaterial);
+    shadow.position.y = 0.017;
+    body.add(shadow);
+    return { body, sprite, radius: 0.28, legs: [{ rotation: { x: 0 } }], gesture: false };
   }
 
   function pose(figure, swing) {
     figure.legs[0].rotation.x = swing;
-    figure.legs[1].rotation.x = -swing;
-    figure.arms[0].rotation.x = -swing * .56;
-    figure.arms[1].rotation.x = swing * .56;
   }
 
-  return { create, pose };
+  function frame(figure, yaw) {
+    const phi = figure.body.rotation.y - yaw;
+    const heading = ((Math.round((phi * 4) / Math.PI) % 8) + 8) % 8;
+    const stride = figure.legs[0].rotation.x;
+    const frame = figure.gesture ? 4 : stride > 0.14 ? 1 : stride < -0.14 ? 3 : Math.abs(stride) > 0.035 ? 2 : 0;
+    figure.sprite.material.map.offset.set(frame / 5, (7 - heading) / 8);
+  }
+
+  return { create, pose, frame };
 })();

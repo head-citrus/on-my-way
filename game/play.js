@@ -28,7 +28,7 @@
   const watchTime = $("watch-time");
   const keys = new Set();
   const storageKey = "on-my-way.elderbrook.v1";
-  const fresh = () => ({ layout: World.layout, zoom: .48, survey: {}, ...World.start, clock: 0, watch: false, items: [], entries: {}, cargo: null, cargoAt: 0, adaSource: null, seeds: null, speech: 0, unread: false });
+  const fresh = () => ({ layout: World.layout, level: 0, zoom: .38, survey: {}, ...World.start, clock: 0, watch: false, items: [], entries: {}, speech: 0, unread: false });
   let state = fresh();
   let persistent = true;
   try {
@@ -36,20 +36,19 @@
     if (saved && Number.isFinite(saved.x) && Number.isFinite(saved.z) && Number.isFinite(saved.yaw)
       && saved.entries) {
       const sameMap = saved.layout === World.layout;
-      const position = sameMap ? World.restorePosition(saved.x, saved.z) ?? World.start : World.start;
-      if (position) {
-        const items = Things.migrate(saved);
-        state = { ...state, ...saved, ...position, layout: World.layout, survey: sameMap ? saved.survey ?? {} : {},
-          items, watch: items.includes("watch") };
-        hasProgress = true;
-      }
+      const savedLevel = sameMap && [-1, 0, 1].includes(saved.level) ? saved.level : 0;
+      const position = sameMap ? World.restorePosition(saved.x, saved.z, savedLevel) : undefined;
+      const items = Things.migrate(saved);
+      state = { ...state, ...saved, ...(position ?? World.start), layout: World.layout, level: position ? savedLevel : 0,
+        survey: sameMap ? saved.survey ?? {} : {}, items, watch: items.includes("watch") };
+      hasProgress = true;
     }
   } catch {
     // Play remains available when the browser restricts storage on local files.
     persistent = false;
   }
 
-  state.zoom = Number.isFinite(state.zoom) ? THREE.MathUtils.clamp(state.zoom, 0, 1) : .48;
+  state.zoom = Number.isFinite(state.zoom) ? THREE.MathUtils.clamp(state.zoom, 0, 1) : .38;
 
   let renderer;
   try {
@@ -64,12 +63,12 @@
   renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.14;
+  renderer.toneMappingExposure = 1.07;
   view.append(renderer.domElement);
   const scene = World.scene;
-  const sky = new THREE.HemisphereLight("#dce3db", "#747c5d", 1.62);
+  const sky = new THREE.HemisphereLight("#d6dde4", "#8d7f78", 1.40);
   scene.add(sky);
-  const sun = new THREE.DirectionalLight("#f4e3c8", 2.45);
+  const sun = new THREE.DirectionalLight("#f2dbc5", 1.85);
   const lightOffset = new THREE.Vector3(-23, 36, 11);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
@@ -100,8 +99,9 @@
   body.position.set(state.x, World.height(state.x, state.z), state.z);
   let nearest = null;
   let activeHouse;
+  let visibleLevel;
+  const streamed = new THREE.Vector3(Infinity, Infinity, Infinity);
   let thresholdAnimation;
-  let thresholdTimer;
   let currentLocation = "";
   let locationAnimation;
   let toastTimer;
@@ -118,7 +118,7 @@
   let lastWorldTick = 0;
   let lastLightMinute = -1;
   let lastWaterAt = 0;
-  let residentsMoved = false;
+  let lastActorsAt = 0;
   let savedClock = 0;
   let regularSession;
   let nextFootfall = Math.PI * .5;
@@ -130,7 +130,7 @@
   function applyQuality() {
     quality = Preferences.presets[Preferences.values.quality];
     renderer.setPixelRatio(quality.pixels);
-    renderer.toneMappingExposure = 1.14 * Preferences.values.brightness;
+    renderer.toneMappingExposure = 1.07 * Preferences.values.brightness;
     scene.fog.density = quality.fog;
     const shadows = Preferences.values.shadows ?? quality.shadow > 0;
     renderer.shadowMap.enabled = sun.castShadow = shadows;
@@ -140,7 +140,7 @@
       sun.shadow.map = null;
       if (size) sun.shadow.mapSize.set(size, size);
     }
-    World.setSceneryDensity(quality.grass, quality.level);
+    World.setSceneryQuality(quality.level);
     lastShadowAt = -Infinity;
     pendingShadow = true;
     resize();
@@ -176,7 +176,6 @@
     state.entries[id] = text;
     if (Story.practice.has(id)) state.speech += 1;
     World.consequences(state);
-    World.showLetter(Story.letterArrived(state));
     sun.shadow.needsUpdate = true;
     needsRender = true;
     state.unread = true;
@@ -330,14 +329,6 @@
         inspection.close();
       }]);
     }
-    if (target.id === "ledger" && !state.cargo) {
-      actions.push(["Решить оставить запись при себе", () => {
-        state.cargo = "kept";
-        state.cargoAt = state.clock;
-        note("kept", Story.notes.kept);
-        inspection.close();
-      }]);
-    }
     $("inspection-preview").append($("object-view"));
     keys.clear();
     inspection.showModal();
@@ -424,17 +415,30 @@
   function canInteract(target) {
     return (target.house ?? null) === (activeHouse ?? null)
       && (!target.collect || !Things.taken(target.id, state))
-      && (target.id !== "cargoLetter" || Story.letterArrived(state))
+      && (!activeHouse || target.level === state.level)
       && Math.hypot(state.x - target.x, state.z - target.z) <= range
       && (!activeHouse || World.canReachInside(activeHouse, state.x, state.z, target));
   }
 
   function interact(target) {
     if (!target || modalOpen() || !canInteract(target)) return;
-    if (target.observation) {
+    if (target.stairs) {
+      const step = target.stairs;
+      const place = World.restorePosition(step.x, step.z, step.level);
+      if (!place) return;
+      keys.clear();
+      relocate(place.x, place.z, step.level);
+      save();
+      return;
+    }
+    if (target.observation || target.action) {
       const entry = Story.notes[target.id];
-      note(target.id, entry, true);
-      $("toast").textContent = t(entry[1]);
+      if (target.observation) note(target.id, entry, true);
+      const pumpWasOpen = Boolean(state.entries.pumpOpen);
+      const text = target.action ? Story.use(target.id, state, note) : entry[1];
+      if (!text) return;
+      if (!pumpWasOpen && state.entries.pumpOpen) Soundscape.mechanism(zoom);
+      $("toast").textContent = t(text);
       $("toast").hidden = false;
       clearTimeout(toastTimer);
       toastTimer = setTimeout(() => { $("toast").hidden = true; }, 5250);
@@ -444,7 +448,7 @@
       inspect(target);
       return;
     }
-    const result = Story.interact(target.id, state, note, collect);
+    const result = Story.interact(target.id, state, note);
     if (!result) return;
     conversationTarget = target.id;
     World.faceResident(target, state.x, state.z);
@@ -543,7 +547,7 @@
     stride = 0;
     nextFootfall = Math.PI * .5;
     relocate(state.x, state.z);
-    note("arrival", Story.opening, true);
+    note("cutArrival", Story.opening, true);
   }
   $("reset").addEventListener("click", () => resetConfirm.showModal());
   $("cancel-reset").addEventListener("click", () => resetConfirm.close());
@@ -584,7 +588,7 @@
     keys.clear();
     if (newGame) resetRun();
     else {
-      note("arrival", Story.opening, true);
+      note("cutArrival", Story.opening, true);
       save();
     }
   }
@@ -636,7 +640,7 @@
       Preferences.set(key, Number(input.value) / 100);
       output.value = input.value + "%";
       if (key === "brightness") {
-        renderer.toneMappingExposure = 1.14 * Preferences.values.brightness;
+        renderer.toneMappingExposure = 1.07 * Preferences.values.brightness;
         needsRender = true;
       }
     });
@@ -692,11 +696,15 @@
   });
   selectMenu("actions");
 
-  function relocate(x, z) {
+  function relocate(x, z, level = 0) {
     state.x = x;
     state.z = z;
-    look.set(x, World.height(x, z) + .72, z);
-    body.position.set(x, World.height(x, z), z);
+    state.level = level;
+    const house = World.insideHouse(x, z);
+    const y = house ? World.floorHeight(house, level) : World.height(x, z);
+    look.set(x, y + .84, z);
+    body.position.set(x, y, z);
+    streamed.set(Infinity, Infinity, Infinity);
     currentLocation = "";
     needsRender = true;
     sun.shadow.needsUpdate = true;
@@ -720,17 +728,11 @@
   }
 
   const devPlaces = [
-    ["Элдербрук", { x: -8, z: 7.6 }],
-    ["Южная застава", World.start],
-    ...World.houses.map(house => [house.location, World.housePoint(house, 0, .8)]),
-    ["Мост", { x: 6, z: -2.7 }],
-    ["Причал", { x: -1.6, z: 6.7 }],
-    ["Ивовый берег", { x: -2.8, z: 25.95 }],
-    ["Сигнальный пост", { x: 37.85, z: -26.3 }],
-    ["Восточный холм", { x: 22.8, z: -10.6 }],
-    ["Бринтонские торфяники", { x: -18.4, z: -50.2 }],
-    ["Северная переправа", { x: World.river(-43), z: -43 }],
-    ["Кроуфордские поля", { x: 40.1, z: 15.4 }]
+    ["Нижний Уступ", World.start],
+    ...World.houses.filter(house => house.floors.length)
+      .map(house => [house.location, World.housePoint(house, house.door, house.d / 2 - .65)]),
+    ...World.bridges.map(span => [span.name, { x: (span.x1 + span.x2) / 2, z: span.z }]),
+    ...World.stops.map(stop => [stop.name, stop]),
   ];
   for (const [label, place] of devPlaces) {
     const button = document.createElement("button");
@@ -739,7 +741,8 @@
     Locale.onChange(() => { button.textContent = t(label); });
     button.addEventListener("click", () => {
       if (!regularSession) return;
-      relocate(place.x, place.z);
+      const point = World.restorePosition(place.x, place.z);
+      if (point) relocate(point.x, point.z);
       developer.close();
     });
     $("dev-places").append(button);
@@ -748,15 +751,14 @@
     button.addEventListener("click", () => {
       if (!regularSession) return;
       state.clock += Number(button.dataset.time);
-      World.showLetter(Story.letterArrived(state));
-      sun.shadow.needsUpdate = true;
+        sun.shadow.needsUpdate = true;
       needsRender = true;
       developer.close();
     });
   }
   $("dev-learn").addEventListener("click", () => {
     if (!regularSession) return;
-    for (const id of ["ledger", "tom", "innBook", "postBook", "garden"]) note(id, Story.notes[id], true);
+    for (const id of ["waterLedger", "jonah", "washYard", "freightCount", "lock"]) note(id, Story.notes[id], true);
     developer.close();
   });
   $("dev-watch").addEventListener("click", () => {
@@ -774,9 +776,8 @@
     clearTimeout(toastTimer);
     $("toast").hidden = true;
     zoom = state.zoom;
-    relocate(state.x, state.z);
+    relocate(state.x, state.z, state.level);
     World.consequences(state);
-    World.showLetter(Story.letterArrived(state));
     developer.close();
     save();
   });
@@ -872,15 +873,15 @@
       const dz = (Math.cos(yaw) * vertical - Math.sin(yaw) * horizontal) * scale;
       const previousX = state.x;
       const previousZ = state.z;
-      if (World.walkable(state.x + dx, state.z)) state.x += dx;
-      if (World.walkable(state.x, state.z + dz)) state.z += dz;
+      if (World.walkable(state.x + dx, state.z, .23, state.level)) state.x += dx;
+      if (World.walkable(state.x, state.z + dz, .23, state.level)) state.z += dz;
       const step = Math.hypot(state.x - previousX, state.z - previousZ);
       needsStep = step > .0001;
       if (needsStep) {
         body.rotation.y = Math.atan2(dx, dz);
         stride += step * Math.PI / (running ? 1.87 : 1.52);
         if (stride >= nextFootfall) {
-          Soundscape.footstep(World.stepSurface(state.x, state.z), zoom, running);
+          Soundscape.footstep(activeHouse ? (state.level === -1 ? "stone" : "wood") : World.stepSurface(state.x, state.z), zoom, running);
           nextFootfall += Math.PI;
         }
         dirty = true;
@@ -905,40 +906,37 @@
       : legs[0].rotation.x * Math.exp(-15 * dt);
     if (Math.abs(legAngle - legs[0].rotation.x) > .0001) {
       Figures.pose(World.player, legAngle);
-      sun.shadow.needsUpdate = true;
       needsRender = true;
     }
   }
 
   function updatePlace() {
     const house = World.insideHouse(state.x, state.z);
-    if (house !== activeHouse) {
+    if (house !== activeHouse || visibleLevel !== state.level) {
       activeHouse = house;
-      clearTimeout(thresholdTimer);
+      visibleLevel = state.level;
       thresholdAnimation?.cancel();
       const cut = () => {
-        World.interiors(house);
+        World.interiors(house, visibleLevel);
         sun.shadow.needsUpdate = true;
         needsRender = true;
       };
-      if (Preferences.values.reducedMotion || matchMedia("(prefers-reduced-motion: reduce)").matches) cut();
-      else {
+      cut();
+      if (!Preferences.values.reducedMotion && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
         thresholdAnimation = $("threshold").animate([
-          { opacity: 0 }, { opacity: 1, offset: .33 }, { opacity: 0 }
-        ], { duration: 390, easing: "ease-in-out" });
-        thresholdTimer = setTimeout(cut, 155);
+          { opacity: .8 }, { opacity: 0 }
+        ], { duration: 290, easing: "ease-out" });
       }
-      if (house && started) note("house-" + house.location, Story.visit(house.location));
+      if (house && started) {
+        const name = World.roomAt(house, state.level);
+        note("house-" + house.id + "-" + state.level, Story.visit(name));
+      }
     }
     const span = World.crossing(state.x, state.z);
-    const district = World.district(state.x, state.z);
     const stop = World.stopAt(state.x, state.z);
-    if (started && span && Math.abs(state.x - (span.x1 + span.x2) / 2) < 2) note(span.id, Story.notes[span.id]);
-    if (started && district?.id === "moor") note("moor", Story.notes.moor);
-    if (started && district?.id === "mill") note("fields", Story.notes.fields);
-    const location = (house && (World.roomAt(house, state.x, state.z) ?? house.location)) ?? span?.name ?? stop?.name
-      ?? (state.x > 16 && state.x < 30 && state.z < -3 && state.z > -19 ? "Восточный холм"
-        : state.x > -2 && state.x < 6 && state.z > 3 && state.z < 12 ? "Старый причал" : district?.name ?? "");
+    if (started && span && Math.abs(state.x - (span.x1 + span.x2) / 2) < 1.5) note(span.id, Story.notes[span.id]);
+    const location = (house && World.roomAt(house, state.level)) || span?.name || stop?.name
+      || World.district(state.x, state.z)?.name || "";
     if (location !== currentLocation) {
       locationName.textContent = t(location);
       locationAnimation?.cancel();
@@ -966,7 +964,8 @@
       marker.set(nearest.x, nearest.y + .27, nearest.z).project(camera);
       interaction.style.left = `${(1 + marker.x) * 50}%`;
       interaction.style.top = `${(1 - marker.y) * 50}%`;
-      const label = nearest.person ? t(nearest.label) : t("Осмотреть") + " · " + t(nearest.label);
+      const label = nearest.person || nearest.stairs || nearest.action
+        ? t(nearest.label) : t("Осмотреть") + " · " + t(nearest.label);
       if (interactButton.title !== label) {
         interactButton.title = label;
         interactButton.setAttribute("aria-label", label);
@@ -977,7 +976,7 @@
 
   function draw(time) {
     const elapsed = Math.min((time - (lastTime || time)) / 1000, .12);
-    const dt = Math.min(elapsed, .05);
+    const dt = Math.min(elapsed, .060);
     lastTime = time;
     const paused = modalOpen() || document.hidden;
     if (!paused) {
@@ -995,18 +994,15 @@
     if (!paused && time - lastWorldTick > 95) {
       const elapsed = Math.min((time - (lastWorldTick || time)) / 1000, .22);
       state.clock += elapsed;
-      if (residentsMoved && !activeHouse) sun.shadow.needsUpdate = true;
-      residentsMoved = false;
-      if (World.showLetter(Story.letterArrived(state))) sun.shadow.needsUpdate = true;
       if (state.clock - savedClock >= 10) dirty = true;
       const minute = Math.floor(minuteOfDay() / 4) * 4;
       if (minute !== lastLightMinute) {
         const angle = (minute - 360) * Math.PI / 720;
         const daylight = Math.max(0, Math.sin(angle));
-        lightOffset.set(-Math.cos(angle) * 27, 8 + daylight * 36, 12);
+        lightOffset.set(-Math.cos(angle) * 21 - 9, 14 + daylight * 30, 16);
         const twilight = THREE.MathUtils.smoothstep(daylight, 0, .24);
-        sun.intensity = .16 + twilight * .65 + daylight * 2.35;
-        sky.intensity = .38 + twilight * .72 + daylight * 1.03;
+        sun.intensity = .22 + twilight * .80 + daylight * 1.40;
+        sky.intensity = .63 + twilight * .72 + daylight * .65;
         sun.shadow.needsUpdate = true;
         lastLightMinute = minute;
       }
@@ -1017,9 +1013,10 @@
     updateWatch();
     if (!activeHouse && !paused) {
       const visualClock = state.clock + Math.min((time - lastWorldTick) / 1000, .22);
-      if (World.animate(visualClock, dt, state, false)) {
-        residentsMoved = true;
-        needsRender = true;
+      if (time - lastActorsAt >= 32) {
+        const actorStep = Math.min((time - (lastActorsAt || time)) / 1000, .1);
+        lastActorsAt = time;
+        if (World.animate(visualClock, actorStep, state)) needsRender = true;
       }
       if (time - lastWaterAt > quality.waterInterval) {
         needsRender = true;
@@ -1030,10 +1027,9 @@
       Soundscape.update(state.clock, Boolean(activeHouse), World.riverDistance(state.x, state.z), frontMenu.open, zoom);
       lastSoundAt = time;
     }
-    const ground = activeHouse ? activeHouse.y + .19 : World.height(state.x, state.z);
+    const ground = activeHouse ? World.floorHeight(activeHouse, state.level) : World.height(state.x, state.z);
     if (body.position.x !== state.x || body.position.z !== state.z || body.position.y !== ground) {
       body.position.set(state.x, ground, state.z);
-      sun.shadow.needsUpdate = true;
       needsRender = true;
     }
     offset.set(Math.sin(state.yaw), 0, Math.cos(state.yaw));
@@ -1048,7 +1044,7 @@
       interiorBlend += (interiorTarget - interiorBlend) * zoomEase;
       needsRender = true;
     }
-    const half = THREE.MathUtils.lerp(5.9 - 2.8 * interiorBlend, 15.4 - 7.9 * interiorBlend, zoom);
+    const half = THREE.MathUtils.lerp(5.2 - 2.0 * interiorBlend, 14.2 - 6.5 * interiorBlend, zoom);
     const halfWidth = Math.max(half * aspect, 5 - 1.8 * interiorBlend);
     const halfHeight = halfWidth / aspect;
     const pitch = THREE.MathUtils.degToRad(THREE.MathUtils.lerp(25, 74, zoom));
@@ -1070,10 +1066,14 @@
       camera.bottom = -halfHeight;
       camera.updateProjectionMatrix();
     }
-    const visibleRadius = Math.min(51, Math.hypot(halfWidth, halfHeight / Math.sin(pitch)) + lead + 2.5);
-    if (World.streamAround(state.x, state.z, visibleRadius)) {
-      sun.shadow.needsUpdate = true;
-      needsRender = true;
+    const visibleRadius = Math.min(31, Math.hypot(halfWidth, halfHeight / Math.sin(pitch)) + lead + 2.5);
+    if (Math.abs(state.x - streamed.x) >= .7 || Math.abs(state.z - streamed.z) >= .7
+      || Math.abs(visibleRadius - streamed.y) >= .9) {
+      streamed.set(state.x, visibleRadius, state.z);
+      if (World.streamAround(state.x, state.z, visibleRadius)) {
+        pendingShadow = true;
+        needsRender = true;
+      }
     }
     camera.position.copy(look).addScaledVector(offset, Math.cos(pitch) * distance);
     camera.position.y += Math.sin(pitch) * distance;
@@ -1090,8 +1090,8 @@
     }
     const lightX = Math.round(state.x / 5) * 5;
     const lightZ = Math.round(state.z / 5) * 5;
-    if (sun.target.position.x !== lightX || sun.target.position.z !== lightZ) {
-      sun.target.position.set(lightX, 0, lightZ);
+    if (sun.target.position.x !== lightX || sun.target.position.z !== lightZ || sun.target.position.y !== (activeHouse ? ground : 0)) {
+      sun.target.position.set(lightX, activeHouse ? ground : 0, lightZ);
       sun.shadow.needsUpdate = true;
     }
     if (sun.shadow.needsUpdate) {
@@ -1106,6 +1106,7 @@
       }
       sun.position.copy(sun.target.position).add(lightOffset);
       World.setFoliageFocus(body.position);
+      World.frameFigures(state.yaw);
       renderer.render(scene, camera);
       needsRender = false;
     }
@@ -1113,7 +1114,7 @@
   }
 
   World.streamAround(state.x, state.z);
-  World.interiors(World.insideHouse(state.x, state.z));
+  World.interiors(World.insideHouse(state.x, state.z), state.level);
   World.consequences(state);
   $("unread").hidden = !state.unread;
   requestAnimationFrame(draw);
