@@ -12,6 +12,7 @@
   <script defer src="game/locale.js"></script>
   <script defer src="game/surfaces.js"></script>
   <script defer src="game/characters.js"></script>
+  <script defer src="game/things.js"></script>
   <script defer src="game/world.js"></script>
   <script defer src="game/story.js"></script>
   <script defer src="game/portraits.js"></script>
@@ -32,6 +33,7 @@
     <div class="field-buttons">
     <button id="open-menu" class="journal-button" type="button" aria-controls="front-menu">Меню</button>
     <button id="map-button" class="journal-button" type="button" aria-controls="map">Карта <kbd>M</kbd></button>
+    <button id="inventory-button" class="journal-button" type="button" aria-controls="inventory">Сумка <kbd>I</kbd></button>
     <button id="journal-button" class="journal-button" type="button" aria-controls="journal" aria-expanded="false">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6v14m0-14c-3-3-6-3-9-2v14c3-1 6-1 9 2 3-3 6-3 9-2V4c-3-1-6-1-9 2Z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>
       Дневник <span id="unread" class="unread" hidden></span><kbd>J</kbd>
@@ -50,18 +52,55 @@
         <button id="continue-game" class="front-primary" type="button" hidden>Продолжить</button>
         <button id="new-game" type="button">Новая игра</button>
         <button id="open-settings" type="button">Настройки</button>
+        <button id="open-controls" type="button">Управление</button>
       </div>
       <div id="front-settings" class="front-settings" hidden>
         <h2>Настройки</h2>
-        <label for="graphics">Качество графики</label>
-        <select id="graphics">
-          <option value="low">Низкое</option><option value="medium">Среднее</option><option value="high">Высокое</option><option value="ultra">Ультра</option>
-        </select>
-        <p id="graphics-hint"></p>
-        <label for="volume">Громкость</label>
-        <div class="volume-row"><input id="volume" type="range" min="0" max="100" step="1"><output id="volume-value" for="volume"></output></div>
-        <button id="fullscreen" type="button">Полноэкранный режим</button>
+        <div class="settings-nav" role="group" aria-label="Разделы настроек">
+          <button type="button" data-settings="display" aria-controls="settings-display">Экран</button>
+          <button type="button" data-settings="sound" aria-controls="settings-sound">Звук</button>
+          <button type="button" data-settings="interface" aria-controls="settings-interface">Интерфейс</button>
+        </div>
+        <div id="settings-display" class="settings-pane">
+          <label for="graphics">Качество графики</label>
+          <select id="graphics">
+            <option value="low">Низкое</option><option value="medium">Среднее</option><option value="high">Высокое</option><option value="ultra">Ультра</option>
+          </select>
+          <p id="graphics-hint"></p>
+          <label for="brightness">Яркость мира</label>
+          <div class="volume-row"><input id="brightness" type="range" min="60" max="150" step="5"><output id="brightness-value" for="brightness"></output></div>
+          <label class="check-row"><input id="shadows" type="checkbox"> Динамические тени</label>
+          <button id="fullscreen" type="button">Полноэкранный режим</button>
+        </div>
+        <div id="settings-sound" class="settings-pane" hidden>
+          <label for="volume">Общая громкость</label>
+          <div class="volume-row"><input id="volume" type="range" min="0" max="100" step="1"><output id="volume-value" for="volume"></output></div>
+          <label for="ambience">Окружение</label>
+          <div class="volume-row"><input id="ambience" type="range" min="0" max="100" step="1"><output id="ambience-value" for="ambience"></output></div>
+          <label for="steps">Шаги</label>
+          <div class="volume-row"><input id="steps" type="range" min="0" max="100" step="1"><output id="steps-value" for="steps"></output></div>
+        </div>
+        <div id="settings-interface" class="settings-pane" hidden>
+          <label for="camera-speed">Скорость поворота камеры</label>
+          <div class="volume-row"><input id="camera-speed" type="range" min="50" max="175" step="5"><output id="camera-speed-value" for="camera-speed"></output></div>
+          <label class="check-row"><input id="reduced-motion" type="checkbox"> Сократить анимации интерфейса</label>
+          <label class="check-row"><input id="stamina-setting" type="checkbox"> Показывать выносливость</label>
+        </div>
         <button id="back-settings" type="button">Назад</button>
+      </div>
+      <div id="front-controls" class="front-settings" hidden>
+        <h2>Управление</h2>
+        <dl class="key-guide">
+          <dt>Движение</dt><dd>WASD / ↑←↓→</dd>
+          <dt>Бег</dt><dd>Shift</dd>
+          <dt>Взаимодействие</dt><dd>E / <span>ЛКМ</span></dd>
+          <dt>Поворот</dt><dd>Q / R</dd>
+          <dt>Зум</dt><dd>+ / −</dd>
+          <dt>Сумка</dt><dd>I</dd>
+          <dt>Дневник</dt><dd>J</dd>
+          <dt>Карта</dt><dd>M</dd>
+        </dl>
+        <button id="back-controls" type="button">Назад</button>
       </div>
       <div id="front-confirm" class="front-settings" hidden>
         <h2>Начать новую игру?</h2>
@@ -80,6 +119,7 @@
   <main id="stage" aria-label="Игровая сцена">
     <div id="view"></div>
     <div class="vignette" aria-hidden="true"></div>
+    <div id="stamina-hud" hidden><label for="stamina">Выносливость</label><progress id="stamina" max="100" value="100"></progress></div>
     <div id="threshold" aria-hidden="true"></div>
     <div id="location-name" class="location" role="status"></div>
     <div id="interaction" hidden><button type="button" id="interact-button">E</button></div>
@@ -87,7 +127,7 @@
     <div class="touch-controls" aria-label="Управление">
       <div class="walk-pad">
         <button data-key="KeyW" aria-label="Вперёд">↑</button><button data-key="KeyA" aria-label="Влево">←</button>
-        <button data-key="KeyS" aria-label="Назад">↓</button><button data-key="KeyD" aria-label="Вправо">→</button>
+        <button data-key="KeyS" aria-label="Назад">↓</button><button data-key="KeyD" aria-label="Вправо">→</button><button data-key="ShiftLeft" aria-label="Бег">⇧</button>
       </div>
       <div class="turn-pad"><button id="zoom-in" type="button" aria-label="Приблизить">+</button><button id="zoom-out" type="button" aria-label="Отдалить">−</button><button data-key="KeyQ" aria-label="Повернуть влево">↶</button><button data-key="KeyR" aria-label="Повернуть вправо">↷</button></div>
     </div>
@@ -140,11 +180,45 @@
     <ol id="entries"></ol>
     <button id="reset" class="reset" type="button">Начать заново</button>
   </dialog>
-  <dialog id="conversation" class="conversation">
+  <dialog id="inventory" class="inventory" aria-labelledby="inventory-title">
+    <div class="panel-top"><h1 id="inventory-title">Сумка</h1><button class="close" type="button" aria-label="Закрыть сумку">×</button></div>
+    <p id="empty-inventory">В сумке пока ничего нет.</p>
+    <div id="inventory-layout" class="inventory-layout" hidden>
+      <ul id="inventory-items" aria-label="Предметы в сумке"></ul>
+      <div id="inventory-preview"></div>
+    </div>
+  </dialog>
+  <dialog id="inspection" class="inspection" aria-labelledby="inspection-title">
+    <div class="panel-top"><h1 id="inspection-title">Осмотр</h1><button class="close" type="button" aria-label="Закрыть осмотр">×</button></div>
+    <div id="inspection-preview">
+      <section id="object-view" class="object-view" aria-labelledby="object-name">
+        <h2 id="object-name"></h2>
+        <div id="object-model" class="object-model" role="img"></div>
+        <div class="object-controls" role="group" aria-label="Поворот и масштаб предмета">
+          <button type="button" data-rotate="left" aria-label="Повернуть влево">←</button>
+          <button type="button" data-rotate="right" aria-label="Повернуть вправо">→</button>
+          <button type="button" data-rotate="up" aria-label="Повернуть вверх">↑</button>
+          <button type="button" data-rotate="down" aria-label="Повернуть вниз">↓</button>
+          <button type="button" data-scale=".84" aria-label="Отдалить предмет">−</button>
+          <button type="button" data-scale="1.19" aria-label="Приблизить предмет">+</button>
+        </div>
+        <p id="object-detail" hidden></p>
+        <p id="object-unavailable" hidden>Не удалось открыть 3D-модель.</p>
+        <div id="object-actions" class="object-actions"></div>
+      </section>
+    </div>
+  </dialog>
+  <dialog id="conversation" class="conversation" aria-labelledby="speaker">
     <div class="panel-top"><span id="speaker" class="eyebrow"></span><button class="close" type="button" aria-label="Закрыть разговор">×</button></div>
+    <div id="rapport" class="rapport" hidden>
+      <button id="rapport-toggle" type="button" aria-controls="rapport-thought" aria-expanded="false">
+        <span>Отношение</span><span class="rapport-scale" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+      </button>
+      <p id="rapport-thought" hidden></p>
+    </div>
     <div class="dialogue-line">
       <canvas id="portrait" width="256" height="256" aria-hidden="true" hidden></canvas>
-      <p id="speech"></p>
+      <div class="speech-column"><p id="player-line" hidden></p><p id="speech" aria-live="polite"></p></div>
     </div>
     <div id="choices"></div>
   </dialog>

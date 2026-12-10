@@ -274,6 +274,16 @@ const FieldMap = (() => {
       bridge.position.set((span.x1 + span.x2) / 2, .38, span.z);
       model.add(bridge);
     }
+    for (const place of World.stops) {
+      if (state.survey[key(place.x, place.z)] !== 2 && !state.entries[place.id]) continue;
+      const marker = new THREE.Mesh(new THREE.OctahedronGeometry(.66),
+        new THREE.MeshStandardMaterial({ color: "#866746" }));
+      marker.position.set(place.x, elevation(state, place.x, place.z) + .88, place.z);
+      const label = paperLabel(Locale.t(place.name));
+      label.scale.multiplyScalar(.72);
+      label.position.set(place.x, elevation(state, place.x, place.z) + 2.15, place.z - 1.1);
+      model.add(marker, label);
+    }
     for (const place of World.districts) {
       if (!Object.keys(state.survey).some(cell => {
         if (state.survey[cell] !== 2) return false;

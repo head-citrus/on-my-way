@@ -3,21 +3,29 @@
 const Preferences = (() => {
   const key = "on-my-way.preferences.v1";
   const presets = {
-    low: { pixels: .52, shadow: 0, shadowInterval: Infinity, grass: .38,
+    low: { pixels: .48, shadow: 0, shadowInterval: 150, grass: .31, fog: .027, waterInterval: 105,
       hint: "Минимальное разрешение, редкая растительность, динамические тени выключены." },
-    medium: { pixels: .68, shadow: 1024, shadowInterval: 100, grass: .67,
+    medium: { pixels: .72, shadow: 1024, shadowInterval: 100, grass: .65, fog: .019, waterInterval: 64,
       hint: "Пониженное разрешение и тени, умеренная густота травы." },
-    high: { pixels: .84, shadow: 2048, shadowInterval: 68, grass: .88,
+    high: { pixels: .91, shadow: 2048, shadowInterval: 68, grass: .89, fog: .014, waterInterval: 44,
       hint: "Чёткие детали и динамические тени высокой чёткости." },
-    ultra: { pixels: 1.15, shadow: 3072, shadowInterval: 42, grass: 1,
+    ultra: { pixels: 1.20, shadow: 3072, shadowInterval: 42, grass: 1, fog: .010, waterInterval: 27,
       hint: "Максимальная чёткость, самые подробные тени и густая растительность." }
   };
   let saved;
   try { saved = JSON.parse(localStorage.getItem(key)); } catch {}
+  const level = value => Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : 1;
   const values = {
     language: saved?.language === "en" ? "en" : "ru",
     quality: Object.hasOwn(presets, saved?.quality) ? saved.quality : "medium",
-    volume: Number.isFinite(saved?.volume) ? Math.min(1, Math.max(0, saved.volume)) : 1,
+    volume: level(saved?.volume),
+    ambience: level(saved?.ambience),
+    steps: level(saved?.steps),
+    reducedMotion: saved?.reducedMotion === true,
+    staminaHud: saved?.staminaHud !== false,
+    brightness: Number.isFinite(saved?.brightness) ? Math.min(1.50, Math.max(.60, saved.brightness)) : 1,
+    cameraSpeed: Number.isFinite(saved?.cameraSpeed) ? Math.min(1.75, Math.max(.50, saved.cameraSpeed)) : 1,
+    shadows: typeof saved?.shadows === "boolean" ? saved.shadows : null,
   };
   function set(name, value) {
     values[name] = value;

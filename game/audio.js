@@ -58,13 +58,19 @@ const Soundscape = (() => {
     }
   }
 
-  function update(clock, indoors, riverDistance, menu) {
+  const groundGain = zoom => 1 - .68 * zoom ** 1.35;
+  const riverGain = distance => {
+    const near = 1 - Math.min(1, Math.max(0, distance - 2.8) / 10);
+    return .19 * near ** 2;
+  };
+
+  function update(clock, indoors, riverDistance, menu, zoom) {
     if (!water || audio.state !== "running") return;
     const t = audio.currentTime;
-    outside.gain.setTargetAtTime(menu ? 0 : indoors ? .13 : 1, t, .19);
+    outside.gain.setTargetAtTime(menu ? 0 : (indoors ? .13 : 1) * Preferences.values.ambience, t, .19);
     muffling.frequency.setTargetAtTime(indoors ? 290 : 3600, t, .16);
     wind.setTargetAtTime(.068 + Math.sin(clock * .71) * .022, t, .25);
-    water.setTargetAtTime(.16 / (1 + riverDistance * .27), t, .23);
+    water.setTargetAtTime(riverGain(riverDistance) * groundGain(zoom), t, .23);
   }
 
   const surfaces = { grass: 3, wood: 3, gravel: 2, stone: 1, mud: 1 };
@@ -72,7 +78,7 @@ const Soundscape = (() => {
   const samples = new Map();
   const last = new Map();
 
-  function footstep(surface) {
+  function footstep(surface, zoom, running) {
     if (muted || !surfaces[surface]) return;
     if (!samples.has(surface)) {
       samples.set(surface, Array.from({ length: surfaces[surface] }, (_, i) => {
@@ -87,7 +93,7 @@ const Soundscape = (() => {
     const clip = clips[index];
     last.set(surface, index);
     clip.currentTime = 0;
-    clip.volume = volume * volumes[surface] * (.89 + Math.random() * .2);
+    clip.volume = volume * Preferences.values.steps * groundGain(zoom) * volumes[surface] * (running ? 1.25 : 1) * (.89 + Math.random() * .2);
     clip.playbackRate = .94 + Math.random() * .13;
     clip.play().catch(() => {});
   }

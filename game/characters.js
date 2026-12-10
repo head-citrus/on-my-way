@@ -11,6 +11,8 @@ const Figures = (() => {
     tom: { coat: "#445762", seam: "#2b373f", scarf: "#ae9572", skin: "#af795f", hair: "#646052", hat: "#374450", pants: "#414645", cut: "cap", beard: true, broad: true },
     nell: { coat: "#6d5346", seam: "#534237", scarf: "#b2a287", skin: "#c39675", hair: "#8c8473", hat: "#777152", pants: "#4b5044", cut: "hood", robe: true },
     mara: { coat: "#6c565b", seam: "#4b4049", scarf: "#9a9186", skin: "#c69d86", hair: "#362f2b", hat: "#586574", pants: "#484745", cut: "hood", braid: true, robe: true },
+    ivy: { coat: "#6c6050", seam: "#524537", scarf: "#996b4e", skin: "#bd9276", hair: "#594338", hat: "#787c62", pants: "#514b42", cut: "hood", broad: true },
+    will: { coat: "#917954", seam: "#5d5141", scarf: "#b1a181", skin: "#ca9b7a", hair: "#724c31", hat: "#6d614e", pants: "#474c43", cut: "cap", sleeves: "#666c57" },
     elias: { coat: "#6b5b4b", seam: "#494333", scarf: "#b4a38c", skin: "#8d6048", hair: "#362a24", hat: "#756653", pants: "#4b4740", cut: "cap", beard: true, sleeves: "#a89a83" }
   };
 
